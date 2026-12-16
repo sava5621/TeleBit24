@@ -29,7 +29,7 @@ export class Workspace {
     this.reacting={}
     this.pins={}
     this.members={}
-    this.transcripts={}
+    this.transcripts=Object.create(null)
     this.notices={}
     this.newNotices=new Set()
     this.receipts={}
@@ -260,20 +260,49 @@ export class Workspace {
     }catch(e){this.toast(e)}
     finally{delete this.reacting[mid];this.change()}
   }
+  transcriptRef(id){
+    if(this.demo||!id||!/^([1-9]\d*|task-[1-9]\d*(?::(?:\d+|item\d+-\d+))?)$/.test(id))return null
+    return {host:this.host,user:this.me.id,id:String(id)}
+  }
+  rememberTranscript(id,text,source='portal'){
+    if(this.closed||!id||!text?.trim())return
+    const previous=this.transcripts[id]
+    if(previous?.text&&(source==='local'||previous.text===text&&previous.source===source))return
+    this.transcripts[id]={text,source,pending:false,error:''}
+    const ref=this.transcriptRef(id)
+    if(ref)this.call('saveTranscript',{...ref,text,source}).catch(()=>{
+      if(this.closed||this.transcriptWarning)return
+      this.transcriptWarning=true
+      this.toast('Не удалось сохранить расшифровку на диске. Текст доступен до закрытия приложения.')
+    })
+    this.change()
+  }
+  async restoreTranscript(id,provided){
+    if(provided)return this.rememberTranscript(id,provided)
+    const ref=this.transcriptRef(id)
+    if(this.closed||!ref||this.transcripts[id])return
+    const loading=this.transcripts[id]={loading:true}
+    this.change()
+    const row=await this.call('loadTranscript',ref).catch(()=>null)
+    if(this.closed||this.transcripts[id]!==loading)return
+    this.transcripts[id]=row?.text?{text:row.text,source:row.source}:{}
+    this.change()
+  }
   transcriptResult(id,raw,reason=''){
     const row=raw?.data??raw?.result??raw
     const text=getTranscript(row)||(typeof row?.text==='string'?row.text.trim():'')
-    if(!text && this.transcripts[id]?.text)return
-    const pending=!text&&/pending|processing|progress/i.test(row?.status||row?.transcription?.status||'')
+    if(text)return this.rememberTranscript(id,text)
+    if(this.transcripts[id]?.text)return
+    const pending=/pending|processing|progress/i.test(row?.status||row?.transcription?.status||'')
     const error=reason||row?.errorMessage||(row?.errorCode?'Битрикс24 не смог распознать речь ('+row.errorCode+')':'Расшифровка недоступна на портале')
-    this.transcripts[id]={text,pending,localPending:this.transcripts[id]?.localPending,error:(!text&&!pending)?String(error).slice(0,200):''}
+    this.transcripts[id]={pending,localPending:this.transcripts[id]?.localPending,error:pending?'':String(error).slice(0,200)}
     if(pending)this.later('transcript'+id,()=>{
       if(this.transcripts[id]?.pending){this.transcripts[id]={error:'Расшифровка ещё не пришла'};this.change()}
     },120000)
     this.change()
   }
   async transcribe(file,c) {
-    if(this.transcripts[file.id]?.pending)return
+    if(this.transcripts[file.id]?.pending||this.transcripts[file.id]?.text||this.transcripts[file.id]?.loading)return
     this.transcripts[file.id]={pending:true}
     this.change()
     try {this.transcriptResult(file.id,await this.call('transcribe',{chatId:file.chatId||c?.chatId,fileId:file.id,messageId:file.messageId}))}

@@ -1,9 +1,10 @@
-const {app, BrowserWindow, ipcMain, session, Menu, Tray, Notification, shell, nativeImage, nativeTheme, powerMonitor, dialog, utilityProcess, clipboard, safeStorage} = require('electron')
+const {app, BrowserWindow, ipcMain, session, Menu, Tray, Notification, shell, nativeImage, nativeTheme, powerMonitor, dialog, utilityProcess, clipboard, ClipboardItem, safeStorage} = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const {Portal} = require('./portal.cjs')
 const {updater}=require('./updates.cjs')
 const {linkCache}=require('./link-cache.cjs')
+const {transcriptStore}=require('./transcripts.cjs')
 const {portalOrigin} = require('./transport.cjs')
 const APPID = 'TeleBit24.Bitrix24.Desktop'
 const root = path.join(__dirname,'..','out')
@@ -26,6 +27,7 @@ const toasts = new Set()
 const publish = event=>{ if (main && !main.isDestroyed()) main.webContents.send('update',event) }
 const updates=updater(app,prefs,savePrefs,publish)
 const previews=linkCache(path.join(app.getPath('userData'),'link-previews'),safeStorage)
+const transcripts=transcriptStore(path.join(app.getPath('userData'),'transcripts'),safeStorage)
 function show() {
   if (!main) return
   if (main.isMinimized()) main.restore()
@@ -272,7 +274,7 @@ async function action(name,p) {
       endPortal()
       delete prefs.host
       savePrefs()
-      await partition.clearStorageData()
+      await Promise.all([partition.clearStorageData(),transcripts.clear()])
       await partition.clearCache()
       await partition.clearAuthCache()
       await previews.clear()
@@ -290,6 +292,12 @@ async function action(name,p) {
     case 'badge': badge=Number(p.count); setTray(); return
     case 'reconnect': portal?.reconnect(); return
     case 'localSpeech': return localSpeech(p.samples)
+    case 'loadTranscript':
+    case 'saveTranscript': {
+      if(!portal||p.host!==prefs.host||String(p.user)!==String(portal.user.id))throw Error('Аккаунт изменился')
+      const ref={host:prefs.host,user:portal.user.id,id:p.id}
+      return name==='loadTranscript'?transcripts.get(ref):transcripts.put(ref,p)
+    }
     case 'copyText':
     case 'copyCode':
       if(typeof p.text!=='string'||p.text.length>200000)throw Error('Не удалось скопировать текст')
@@ -302,7 +310,10 @@ async function action(name,p) {
         png.readUInt32BE(16)*png.readUInt32BE(20)>64_000_000)throw Error('Недопустимое изображение')
       const image=nativeImage.createFromBuffer(png)
       if(image.isEmpty())throw Error('Не удалось прочитать изображение')
-      return clipboard.writeImage(image)
+      const item=new ClipboardItem({'image/png':new Blob([png],{type:'image/png'})})
+      try{await clipboard.write([item])}
+      catch{throw Error('Не удалось записать изображение в буфер обмена. Повторите попытку.')}
+      return
     }
     case 'link':
       if (!isHTTPS(p.url)) throw Error('Разрешены только ссылки HTTPS')

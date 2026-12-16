@@ -78,7 +78,7 @@ export function ingest(s,data) {
   }
   for(const f of arr(data.files)) {
     const text=getTranscript(f)
-    if (text) s.transcripts[f.id]={text}
+    if (text) s.rememberTranscript(f.id,text)
   }
   const transcripts=data.fileTranscriptions||data.transcriptions||{}
   for(const [key,row] of Object.entries(transcripts)){

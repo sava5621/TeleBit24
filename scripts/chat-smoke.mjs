@@ -60,10 +60,14 @@ const layout=async(checkPhotos=true)=>{
 }
 try {
   // Capture Electron's clipboard payloads without overwriting the user's clipboard.
-  await app.evaluate(({clipboard})=>{
+  await app.evaluate(({clipboard,ClipboardItem,nativeImage})=>{
+    if(typeof clipboard.write!=='function')throw Error('Missing Electron clipboard.write')
     clipboard.writeText=text=>{globalThis.copiedText=text}
-    clipboard.writeImage=image=>{
+    clipboard.write=async items=>{
       if(globalThis.clipboardBusy)throw Error('busy')
+      if(items.length!==1||!(items[0] instanceof ClipboardItem)||items[0].types.join()!=='image/png')throw Error('Invalid image payload')
+      const png=await items[0].getType('image/png')
+      const image=nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer()))
       globalThis.copiedSize=image.getSize()
       globalThis.copiedPng=image.toPNG().toString('base64')
     }
@@ -134,7 +138,7 @@ try {
   await page.locator('.image-view img[alt="Плакат.png"]').waitFor()
   await app.evaluate(()=>{globalThis.clipboardBusy=true})
   await copyImage()
-  await viewer.getByText('Не удалось скопировать изображение').waitFor()
+  await viewer.getByText('Не удалось записать изображение в буфер обмена. Повторите попытку.').waitFor()
   await app.evaluate(()=>{globalThis.clipboardBusy=false})
   await copyImage()
   await viewer.getByText('Изображение скопировано').waitFor()

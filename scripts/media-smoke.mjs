@@ -6,6 +6,8 @@ import {model} from './speech.mjs'
 const profile=path.resolve('.test-profile','media-'+Date.now())
 const dir=path.resolve('.impeccable/review')
 await fs.mkdir(dir,{recursive:true})
+let localText
+async function exercise(restarted){
 const app=await electron.launch({
   colorScheme:null,executablePath:path.resolve(process.env.TELEBIT24_DIST_DIR||'release/TeleBit24','TeleBit24.exe'),
   args:['--user-data-dir='+profile,'--use-fake-device-for-media-stream'],timeout:22000
@@ -17,8 +19,12 @@ page.setDefaultTimeout(7500)
 const click=name=>page.getByRole('button',{name,exact:true}).click()
 const shot=async key=>page.screenshot({path:path.join(dir,key+'.png')})
 try {
- await app.evaluate(({session,clipboard,nativeImage})=>{
-   clipboard.writeImage=image=>{globalThis.imageWidth=image.getSize().width}
+ await app.evaluate(({session,clipboard,nativeImage},restarted)=>{
+   if(typeof clipboard.write!=='function')throw Error('Missing Electron clipboard.write')
+   clipboard.write=async ([item])=>{
+     const png=await item.getType('image/png')
+     globalThis.imageWidth=nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).getSize().width
+   }
    globalThis.photoLoads=0
    const ses=session.fromPartition('persist:telebit24-bitrix')
    globalThis.actions=[]
@@ -34,6 +40,10 @@ try {
      {id:21,name:'Фото.png',type:'image',urlPreview:'/preview',urlDownload:'/original',image:{width:96,height:55},size:123},
      {id:22,name:'Пример.md',type:'file',urlDownload:'/doc',size:230}
    ]
+   if(restarted)for(const id of [77,78]){
+     messages.push({id:id+126,author_id:17,date,params:{FILE_ID:[id]}})
+     files.push({id,name:'Запись.m4a',type:'audio',urlDownload:'/speech',isTranscribable:true})
+   }
    ses.protocol.handle('https',async request=>{
      const url=new URL(request.url)
      if(url.hostname!=='test-telebit24.bitrix24.ru') return new Response('Unexpected host',{status:400})
@@ -84,10 +94,25 @@ try {
      }
      return Response.json(name in result?{result:result[name]}:{error:'UNEXPECTED_METHOD'})
    })
- })
+ },restarted)
  await page.locator('#host').fill('test-telebit24')
  await click('Войти в Битрикс24')
  await page.locator('.chat-row').click()
+ if(restarted){
+   await page.locator('#msg-203 .transcript').filter({hasText:'Проверяем звук и расшифровку.'}).waitFor()
+   const restored=page.locator('#msg-204')
+   await restored.locator('.transcript').waitFor()
+   assert.equal(await restored.locator('.transcript').innerText(),localText)
+   await restored.getByRole('button',{name:'Скрыть текст'}).click()
+   await restored.getByRole('button',{name:'Показать текст'}).click()
+   assert.equal(await app.evaluate(()=>globalThis.sampleRequests||0),0)
+   assert.equal(await app.evaluate(()=>globalThis.actions.includes('im.v2.Disk.File.transcribe')),false)
+   await click('Меню')
+   await click('Выйти из аккаунта')
+   await page.locator('#host').waitFor()
+   assert.deepEqual(errors,[])
+   return
+ }
  await page.locator('.thumbnail img').waitFor()
  await page.locator('.thumbnail').hover()
  await click('Скопировать изображение')
@@ -193,6 +218,7 @@ try {
    new Set(Array.from(document.querySelectorAll('#msg-204 .waveform i'),e=>e.style.height)).size>3)
  await clip.getByRole('button',{name:'Расшифровать в Битрикс24'}).click()
  await clip.locator('.transcript').filter({hasText:/люблю/i}).waitFor({timeout:30000})
+ localText=await clip.locator('.transcript').innerText()
  assert(!/На ПК|Скрыть текст/.test(await clip.innerText()))
  assert.equal(await app.evaluate(()=>globalThis.sampleRequests),1)
  await shot('local-speech')
@@ -251,3 +277,17 @@ try {
  await shot('media-failure')
  throw e
 } finally {await app.close()}
+}
+await exercise(false)
+const saved=path.join(profile,'transcripts')
+const entries=await fs.readdir(saved)
+assert.equal(entries.length,2)
+for(const name of entries){
+  const data=await fs.readFile(path.join(saved,name))
+  assert(!data.includes(localText)&&!data.includes('Проверяем звук и расшифровку.'))
+}
+// Show the login page on the next launch so the isolated portal can be installed before login.
+await fs.writeFile(path.join(profile,'portal.json'),'{}')
+await exercise(true)
+assert.deepEqual(await fs.readdir(saved),[])
+console.log('Full restart restored portal and local transcripts offline. Explicit logout cleared both.')

@@ -68,7 +68,7 @@ nav .nav-notices span{font-size:11px}
 .media-item.image .copy-photo{right:41px}
 .copy-photo.copying svg{animation:spin 1s linear infinite}
 .viewer.image .copy-photo.copied{color:var(--green)}
-.photo-copy-notice{position:absolute;right:20px;top:68px;z-index:1;pointer-events:none}
+.photo-copy-notice{position:absolute;right:20px;top:68px;z-index:1;pointer-events:none;max-width:calc(100% - 40px);overflow-wrap:anywhere}
 .photo-copy-notice:not(:empty){border-radius:16px;padding:7px 14px;background:#101b29e8;color:white;font-size:14px;box-shadow:var(--pop)}
 .media-item.markdown{width:274px}
 .media-item.markdown small{color:var(--blue)}

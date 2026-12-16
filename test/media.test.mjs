@@ -22,6 +22,8 @@ test('Media formats and transcript attached to an individual message',()=>{
 })
 test('Transcripts accept separate records, nested socket events and a portal refusal',async t=>{
   const s=state(t,async(name,args)=>{
+    if(name==='saveTranscript')return
+    assert.equal(name,'transcribe')
     assert.deepEqual(args,{messageId:23,chatId:12,fileId:8})
     throw Error('Расшифровка на портале отключена')
   })
@@ -35,14 +37,15 @@ test('Transcripts accept separate records, nested socket events and a portal ref
   assert.equal(s.transcripts[10].text,'Сразу')
 })
 test('Transcript completion on the socket outruns a pending response and is never overwritten',async t=>{
-  let count=0
-  const s=state(t,async()=>{count++;return {status:'Pending'}})
+  const calls=[]
+  const s=state(t,async(name,args)=>{calls.push({name,args});return {status:'Pending'}})
   const pending=s.transcribe({id:9},{chatId:10})
   await s.transcribe({id:9},{chatId:10})
   handleUpdate(s,'fileTranscription',{fileId:9,status:'Success',transcriptText:'Проверка'})
   await pending
   assert.equal(s.transcripts[9].text,'Проверка')
-  assert.equal(count,1)
+  assert.deepEqual(calls.map(c=>c.name),['transcribe','saveTranscript'])
+  assert.equal(calls[1].args.text,'Проверка')
   ingest(s,{files:[{id:7,transcription:{transcriptText:'Текст с портала'}}]})
   assert.equal(s.transcripts[7].text,'Текст с портала')
 })

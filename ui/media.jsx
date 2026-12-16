@@ -142,9 +142,11 @@ function AudioFile({s,file,c,auto=false}) {
     }).catch(e=>{if(!stale)fail(e.message)})
     return ()=>{stale=true;if(objectUrl)URL.revokeObjectURL(objectUrl)}
   },[attempt,source])
-  const key=file.taskFile?'task-'+file.id:file.id||fileUrl(file)
+  const key=file.taskFile?'task-'+file.taskFile:file.id||fileUrl(file)
+  const provided=getTranscript(file)
+  useEffect(()=>{s.restoreTranscript(key,provided)},[s,key,provided])
   const state=s.transcripts[key]||{}
-  const text=state.text||getTranscript(file)
+  const text=state.text||provided
   const [expanded,expand]=useState(true)
   const transcribable=!!(file.id&&(file.chatId||c?.chatId)&&!/^(?:false|0|N)$/i.test(file.isTranscribable??file.is_transcribable))
   const voice=file.isVoiceNote||/\.m4a$/i.test(file.name)
@@ -157,13 +159,13 @@ function AudioFile({s,file,c,auto=false}) {
       const samples=await source.samples()
       if(s.closed)return
       const result=await window.telebit24.call('localSpeech',{samples})
-      if(!s.transcripts[key]?.text)update({text:result,source:'local',pending:false,error:''})
+      s.rememberTranscript(key,result,'local')
     }catch(e){update({localError:e.message})}
     finally{update({localPending:false})}
   }
-  const busy=!text&&(state.pending||state.localPending)
+  const busy=!text&&(state.loading||state.pending||state.localPending)
   const portal=transcribable&&!state.error
-  const label=text?(expanded?'Скрыть текст':'Показать текст'):state.localPending?'Распознаю на ПК…':state.pending?'Битрикс24 расшифровывает…':portal?'Расшифровать в Битрикс24':'Расшифровать на ПК'
+  const label=text?(expanded?'Скрыть текст':'Показать текст'):state.loading?'Загрузка расшифровки':state.localPending?'Распознаю на ПК…':state.pending?'Битрикс24 расшифровывает…':portal?'Расшифровать в Битрикс24':'Расшифровать на ПК'
   async function toggle(e){
     if(text)return expand(!expanded)
     if(!portal||e.shiftKey)return local()

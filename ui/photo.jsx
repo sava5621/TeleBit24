@@ -5,7 +5,7 @@ import {bounded,magnify} from './photo.mjs'
 
 // Normalize all browser-supported formats to a lossless still image for the system clipboard.
 async function copyPhoto(blob){
-  const bitmap=await createImageBitmap(blob)
+  const bitmap=await createImageBitmap(blob).catch(()=>{throw Error('Не удалось прочитать изображение')})
   let canvas
   try{
     if(bitmap.width*bitmap.height>64_000_000)throw Error('Слишком большое изображение')
@@ -24,15 +24,16 @@ export function CopyPhotoButton({original,compact=false,disabled=false,onError})
     return ()=>clearTimeout(timer)
   },[status])
   const busy=status==='busy',done=status==='done'
-  const message=done?'Изображение скопировано':status==='error'?'Не удалось скопировать изображение':''
+  const message=done?'Изображение скопировано':busy?'':status
   async function copy(){
     set('busy')
     try{
       await copyPhoto(await original())
       set('done')
-    }catch{
-      set('error')
-      onError?.('Не удалось скопировать изображение')
+    }catch(e){
+      const reason=e.name==='Error'&&e.message||'Не удалось скопировать изображение'
+      set(reason)
+      onError?.(reason)
     }
   }
   return <>
