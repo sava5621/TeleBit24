@@ -1,5 +1,8 @@
 import {plain,messageContent,arr,chat,person,message,mergeMessages,byId,task,finished,participating,pushMessage,taskEvent,notificationTask,readThrough,presence} from './model.mjs'
 import {createDemo} from './demo.mjs'
+import {patternSeed,taskReference} from './discussions.mjs'
+import {portalLink} from './links.mjs'
+import {needsReview} from './board.mjs'
 import {summary} from './format.mjs'
 import {settingsKey,readSettings,inFolder} from './preferences.mjs'
 import {ingest,handleUpdate,notice,localReaction,pinsFrom,getTranscript} from './features.mjs'
@@ -14,6 +17,8 @@ export class Workspace {
     this.settingsKey=settingsKey(host,this.me.id)
     const prefs=readSettings(this.settingsKey)
     this.folders=prefs.folders
+    this.patterns={}
+    try {this.patterns=JSON.parse(globalThis.localStorage?.getItem(this.settingsKey+':patterns')||'{}')||{}}catch{}
     this.muted=prefs.muted
     this.folderId=''
     this.details={}
@@ -97,7 +102,39 @@ export class Workspace {
       this.toast(value?'Уведомления чата отключены':'Уведомления чата включены')
     }
   }
-  get folder(){return this.folders.find(f=>f.id===this.folderId)}
+  get folder(){return this.folderId==='task-chats'?{id:'task-chats'}:this.folders.find(f=>f.id===this.folderId)}
+  identify(c,t){
+    if(!c||!c.group||!(c.isTask||t))return
+    c.isTask=true
+    if(t)c.taskId=t.id
+    if(!t&&c.unknown)return
+    const key='chat'+c.chatId
+    if(!Number.isInteger(this.patterns[key])){
+      this.patterns[key]=patternSeed(t?.title||c.title)
+      try{globalThis.localStorage?.setItem(this.settingsKey+':patterns',JSON.stringify(this.patterns))}catch{}
+    }
+    c.pattern=this.patterns[key]
+    if(t){
+      t.pattern=c.pattern
+      if(c.taskOnly||c.unknown)c.title=t.title
+    }
+  }
+  linkDiscussion(t){
+    if(!(t?.chatId>0))return
+    const id='chat'+t.chatId
+    const c=Object.values(this.chats).find(c=>c.group&&c.chatId===t.chatId)||
+      (this.chats[id]??={id,chatId:t.chatId,title:t.title,group:true,counter:0,taskOnly:true})
+    this.identify(c,t)
+  }
+  removeTask(id){
+    const key='chat'+this.tasks[id]?.chatId,c=this.chats[key]
+    if(c?.taskId===String(id)){
+      if(c.taskOnly)delete this.chats[key]
+      else delete c.taskId
+    }
+    delete this.tasks[id]
+    delete this.details[id]
+  }
   updatePresence(id,info) {
     if (!id || !/^\d+$/.test(id)) return
     const state=presence(info)
@@ -129,8 +166,10 @@ export class Workspace {
       const c=this.chats[id]
       if (!data || !c) return
       if (data.id && !c.chatId && +data.id>0) c.chatId=+data.id
-      if(this.dialog===id && this.section==='chat')this.loadPins(c)
       if (data.name && c.unknown) {c.title=plain(data.name); c.photo=data.avatar; c.unknown=false}
+      const ref=taskReference(data)
+      if(ref.isTask||c.isTask){c.isTask=true;c.taskId=ref.taskId||c.taskId;this.identify(c)}
+      if(this.dialog===id && this.section==='chat')this.loadPins(c)
       this.receipt(c,readThrough(data,c,this.me.id))
       this.change()
     } catch {delete this.dialogLoaded[id]}
@@ -244,6 +283,7 @@ export class Workspace {
     else this.markRead()
   }
   openTask(id) {
+    this.board=false
     const filter=this.tasks[id] && finished(this.tasks[id])?'done':'active'
     this.change({section:'task',taskId:String(id),form:null,query:'',filter,menu:false})
     this.loadDetails(id)
@@ -251,7 +291,7 @@ export class Workspace {
   prepareDiscussion(id,t) {
     if(!id||!(t.chatId>0))return
     const c=this.chats[id]??={id,chatId:t.chatId,title:t.title,group:true,counter:0,taskOnly:true}
-    if(c.taskOnly)c.title=t.title
+    this.identify(c,t)
     this.loadPins(c)
     if(!this.loaded[id])this.history(id)
     else this.dialogInfo(id)
@@ -279,7 +319,10 @@ export class Workspace {
         this.receipt(c,readThrough(row.chat||row,c,this.me.id))
         if (c.last?.author==this.me.id && c.last.read) this.receipt(c,c.last.id)
         if (row.user?.id) this.users[c.id]=person(row.user)
+        if(prev?.isTask){c.isTask=true;c.taskId=c.taskId||prev.taskId}
+        this.identify(c)
         if (!prev || (prev.last?.id||0)<=(c.last?.id||0)) this.chats[c.id]=c
+        else if(c.isTask)Object.assign(prev,{isTask:true,taskId:c.taskId,pattern:c.pattern})
       }
       this.expirePresence()
       this.recentReceipts(rows.map(row=>this.chats[row.id]).filter(Boolean))
@@ -294,6 +337,7 @@ export class Workspace {
       for (const raw of result.tasks) {
         const t=task(raw)
         if (!this.tasks[t.id] || this.tasks[t.id].changed<=t.changed) this.tasks[t.id]=t
+        this.linkDiscussion(this.tasks[t.id])
       }
       if (!this.taskId && this.demo) this.taskId='1142'
     })
@@ -301,7 +345,8 @@ export class Workspace {
   mergeHistory(id,data) {
     ingest(this,data)
     const files=byId(data.files)
-    const rows=arr(data.messages).map(m=>message({chatId:data.chatId||this.chats[id]?.chatId,...m},files))
+    const urls=byId(data.urls||data.urlPreviews)
+    const rows=arr(data.messages).map(m=>message({chatId:data.chatId||this.chats[id]?.chatId,...m},files,urls))
     this.chatFiles[id]={...this.chatFiles[id],...files,...byId(rows.flatMap(m=>m.attachments).filter(f=>f.id && f.name!=='Вложение'))}
     for (const u of arr(data.users)) {
       this.users[u.id]=person(u)
@@ -387,6 +432,7 @@ export class Workspace {
       if (!result?.task) throw Error('Подробности недоступны')
       const detailed=task(result.task), old=this.tasks[id]
       if (!old || old.changed<=detailed.changed) this.tasks[id]={...detailed,project:detailed.project||old?.project,chatId:detailed.chatId||old?.chatId}
+      this.linkDiscussion(this.tasks[id])
       this.details[id]={files:result.files||[],checklist:result.checklist||[],checklistError:result.checklistError}
     })
   }
@@ -397,10 +443,11 @@ export class Workspace {
       const raw=detailed?result.task:result
       const t=task(raw)
       delete this.details[id]
-      if (!participating(t,this.me.id)) {delete this.tasks[id];return}
+      if (!participating(t,this.me.id)) {this.removeTask(id);return}
       const prev=this.tasks[id]
       if(raw.chatId==null && raw.CHAT_ID==null && prev?.chatId)t.chatId=prev.chatId
       this.tasks[id]=t
+      this.linkDiscussion(t)
       if (detailed) this.details[id]={files:result.files||[],checklist:result.checklist||[],checklistError:result.checklistError}
       if (notify && (!prev || prev.changed!==t.changed || prev.status!==t.status) &&
           !(this.section==='task' && this.taskId===id && document.hasFocus()) && this.silent!==id) {
@@ -419,7 +466,8 @@ export class Workspace {
         if(result.task.chatId==null && result.task.CHAT_ID==null) next.chatId=t.chatId
         this.tasks[t.id]=next
       }
-      else t.status=Number(result?.task?.status)||(action==='complete'?5:2)
+      else t.status=Number(result?.task?.status)||({start:3,pause:2,complete:needsReview(t,this.me.id)?4:5,approve:5,disapprove:2,defer:6,renew:2})[action]
+      this.linkDiscussion(this.tasks[t.id])
       if (!this.demo && !result?.task?.status) this.later('task'+t.id,()=>this.syncTask(t.id,false),350)
     } catch (e) {this.toast(e)}
     finally {
@@ -432,6 +480,7 @@ export class Workspace {
     const t=task(raw)
     if (!raw?.id) throw Error('Портал не вернул номер задачи')
     this.tasks[t.id]=t
+    this.linkDiscussion(t)
     delete this.details[t.id]
     this.silent=t.id
     this.later('silent',()=>{this.silent=null},3000)
@@ -463,7 +512,7 @@ export class Workspace {
     }
     if (module==='tasks'||module==='task') {
       const info=taskEvent(command,p)
-      if (info?.remove) {clearTimeout(this.timers['task'+info.id]);delete this.tasks[info.id];delete this.details[info.id];this.change()}
+      if (info?.remove) {clearTimeout(this.timers['task'+info.id]);this.removeTask(info.id);this.change()}
       else if (info) this.later('task'+info.id,()=>this.syncTask(info.id),350)
       else if (/^task(add|update|delete)$/i.test(command)) this.later('tasks',()=>this.taskList(),800)
       return
@@ -499,6 +548,7 @@ export class Workspace {
       if (!event) return
       const {id,msg,entry,users}=event
       this.chats[id]=entry
+      this.identify(entry)
       for (const u of users) this.users[u.id]=u
       if (!entry.group && msg.author==id && msg.date) this.updatePresence(id,{activity:msg.date})
       this.append(id,msg)
@@ -514,8 +564,10 @@ export class Workspace {
     if (/^(messageChat|message)(Update|Delete|DeleteComplete)$/i.test(command)) {
       const patch=m=>{
         if (!m || m.id!==mid) return
+        m.link=undefined
         if (/delete/i.test(command)) Object.assign(m,{text:'Сообщение удалено',formatted:undefined,attachments:[],deleted:true})
-        else Object.assign(m,{...messageContent(p.message?.text??p.text??p.message),edited:true})
+        else Object.assign(m,{...messageContent(p.message?.text??p.text??p.message),edited:true,
+          link:portalLink(typeof p.message==='object'&&p.message?p.message:p,byId(p.urls||p.urlPreviews))})
       }
       patch(c.last)
       this.messages[id]?.forEach(patch)

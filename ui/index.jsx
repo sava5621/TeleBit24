@@ -4,12 +4,15 @@ import {ArrowRight,Bell,BellOff,CircleCheckBig,Globe,LoaderCircle,LogOut,Menu,Me
 import {Avatar,ErrorLine,IconButton,Modal} from './common'
 import {Chats,Thread} from './chat'
 import {Tasks,TaskView} from './tasks'
+import {TaskBoard} from './board'
+import './workspace.css'
 import {Notices} from './extras'
 import './details.css'
 import './conversation.css'
 import {Workspace} from './store.mjs'
 
 const api=window.telebit24
+if(api.windows)document.documentElement.classList.add('windows')
 const night=window.matchMedia('(prefers-color-scheme: dark)')
 function watchTheme(onChange) {
   night.addEventListener('change',onChange)
@@ -108,7 +111,7 @@ function Shell({s,notify,leave,connect,updates,viewUpdates}) {
         {blocked && <button onClick={()=>connect(s.host)}>Войти заново</button>}
       </div>}
       <div className="panes">
-        {s.section==='notices'?<Notices s={s}/>:<>
+        {s.section==='notices'?<Notices s={s}/>:!chatting&&s.board?<TaskBoard s={s}/>:<>
         {chatting?<Chats s={s}/>:<Tasks s={s}/>}
         {chatting?s.chats[s.dialog]?<Thread s={s} c={s.chats[s.dialog]} key={s.dialog}/>:
           <main className="paper placeholder"><span className="pill">Выберите чат, чтобы начать общение</span></main>:<TaskView s={s}/>}</>}
@@ -164,7 +167,7 @@ function App() {
   async function leave() {
     const demo=active.current.demo
     if(!demo){
-      try{localStorage.removeItem(active.current.settingsKey)}catch{}
+      try{localStorage.removeItem(active.current.settingsKey);localStorage.removeItem(active.current.settingsKey+':patterns')}catch{}
       setHost('')
     }
     reset()
@@ -191,7 +194,8 @@ function App() {
     return stop
   },[])
   const viewUpdates=()=>show(true)
-  return <>{active.current?<Shell s={active.current} {...{notify,leave,connect,updates,viewUpdates}}/>:
+  return <>{api.windows&&<div className="window-caption"><img src="mark.png" alt=""/>TeleBit24{active.current?.demo?' · Деморежим':''}</div>}
+    {active.current?<Shell s={active.current} {...{notify,leave,connect,updates,viewUpdates}}/>:
     <><Login {...{host,setHost,busy,error,connect,enter,warn}}/>
       <button className="login-version" onClick={viewUpdates}>TeleBit24 {updates.current} · {updates.phase==='available'?'Доступно обновление':'Обновления'}</button></>}
     {panel&&<UpdatePanel state={updates} close={()=>show(false)}/>}</>

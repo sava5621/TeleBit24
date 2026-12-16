@@ -76,14 +76,15 @@ Section "TeleBit24"
   SetOutPath "$INSTDIR"
   File /r "${SOURCE}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\TeleBit24.lnk" "$INSTDIR\TeleBit24.exe"
-  CreateShortcut "$SMPROGRAMS\TeleBit24.lnk" "$INSTDIR\TeleBit24.exe"
+  CreateShortcut "$DESKTOP\TeleBit24.lnk" "$INSTDIR\TeleBit24.exe" "" "$INSTDIR\resources\TeleBit24-1.8.ico" 0
+  CreateShortcut "$SMPROGRAMS\TeleBit24.lnk" "$INSTDIR\TeleBit24.exe" "" "$INSTDIR\resources\TeleBit24-1.8.ico" 0
   WinShell::SetLnkAUMI "$DESKTOP\TeleBit24.lnk" "TeleBit24.Bitrix24.Desktop"
   WinShell::SetLnkAUMI "$SMPROGRAMS\TeleBit24.lnk" "TeleBit24.Bitrix24.Desktop"
   WriteRegStr HKCU "${ARP}" "DisplayName" "TeleBit24"
   WriteRegStr HKCU "${ARP}" "Publisher" "TeleBit24 contributors"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\TeleBit24.exe"
+  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\resources\TeleBit24-1.8.ico"
+  System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, p 0, p 0)'
   WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${ARP}" "URLInfoAbout" "https://github.com/sava5621/TeleBit24"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

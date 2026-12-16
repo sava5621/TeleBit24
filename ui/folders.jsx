@@ -13,11 +13,11 @@ export function FolderTabs({s,open}) {
   },[s.folderId,s.folders])
   return <div className="folder-bar">
     <div className="folder-tabs" ref={tabs} onWheel={e=>{if(e.deltaY) tabs.current.scrollLeft+=e.deltaY}}>
-      {[{id:'',name:'Все'},...s.folders].map(f=>{
+      {[{id:'',name:'Все'},...s.folders,{id:'task-chats',name:'Задачи'}].map(f=>{
         const count=f.id?Object.values(s.chats).filter(c=>c.counter>0 && inFolder(f,c)&&!s.isMuted(c)).length:0
-        return <button key={f.id} title={f.id?f.name+' · Правая кнопка для изменения':'Все чаты'}
-          aria-pressed={s.folderId===f.id} aria-label={f.name} onClick={()=>s.change({folderId:f.id,query:''})}
-          onContextMenu={e=>{e.preventDefault();open(f.id?{draft:f}:{})}}>
+        return <button key={f.id} title={f.id==='task-chats'?'Чаты задач':f.id?f.name+' · Правая кнопка для изменения':'Все чаты'}
+          aria-pressed={s.folderId===f.id} aria-label={f.id==='task-chats'?'Чаты задач':f.name} onClick={()=>s.change({folderId:f.id,query:''})}
+          onContextMenu={e=>{e.preventDefault();open(f.id&&f.id!=='task-chats'?{draft:f}:{})}}>
           <span className="ellipsis">{f.name}</span>{count>0&&<small>{count}</small>}
         </button>
       })}
@@ -41,7 +41,7 @@ function FolderEditor({s,open,initial,close}) {
   function remove() {
     if (s.preferences(s.folders.filter(f=>f.id!==draft.id),s.muted,s.folderId===draft.id?'':s.folderId)) close()
   }
-  const rows=Object.values(s.chats).filter(c=>!c.taskOnly&&c.title.toLowerCase().includes(q.trim().toLowerCase()))
+  const rows=Object.values(s.chats).filter(c=>!(c.isTask&&draft.id==='groups')&&c.title.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a,b)=>(b.last?.date||0)-(a.last?.date||0))
   if(deleting) return <>
     <div className="folder-title"><h2>Удалить папку «{initial.name}»?</h2></div>

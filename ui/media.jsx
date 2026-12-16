@@ -1,11 +1,12 @@
 import {useEffect,useRef,useState,useMemo} from 'react'
-import {ChevronLeft,ChevronRight,Download,FileText,Image as ImageIcon,LoaderCircle,Mic,Pause,Play,Square,SendHorizontal,Trash2,ZoomIn,ZoomOut,TextQuote,X} from 'lucide-react'
+import {ChevronLeft,ChevronRight,Download,FileText,Image as ImageIcon,LoaderCircle,Mic,Pause,Play,Square,SendHorizontal,Trash2,TextQuote,X} from 'lucide-react'
 import {Marked} from 'marked'
 import DOMPurify from 'dompurify'
 import {fileKind,fileUrl,getTranscript} from './features.mjs'
 import {IconButton,Busy,Modal,ErrorLine,follow} from './common'
 import {plain} from './model.mjs'
 import {Spreadsheet} from './sheet'
+import {PhotoViewport} from './photo'
 
 const mime={jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',png:'image/png',gif:'image/gif',avif:'image/avif',bmp:'image/bmp',m4a:'audio/mp4',aac:'audio/aac',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',opus:'audio/ogg',webm:'audio/webm',flac:'audio/flac'}
 const time=n=>Number.isFinite(n)?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'0:00'
@@ -195,15 +196,14 @@ export function FileViewer({s,file,close,c,photos:items}) {
 function MediaView({s,file,close,c,navigation}) {
   const kind=fileKind(file)
   const {url,text,bytes,error,retry}=useFile(s,file,kind!=='audio')
-  const [zoom,set]=useState(false),[failed,fail]=useState('')
+  const [failed,fail]=useState('')
   return <Modal title={file.name} close={close} className={'viewer '+kind} tools={<>
     {navigation}
-    {kind==='image'&&<IconButton icon={zoom?ZoomOut:ZoomIn} label={zoom?'Вписать':'Увеличить'} onClick={()=>set(!zoom)}/>}
     {kind!=='audio'&&<IconButton icon={Download} label="Скачать файл" onClick={()=>saveFile(s,file).catch(e=>fail(e.message))}/>}</>}>
     {error||failed?<ErrorLine error={error||failed} retry={()=>{fail('');retry()}}/>:
       kind==='audio'?<AudioFile s={s} file={file} c={c} auto/>:
       bytes?<Spreadsheet bytes={bytes} name={file.name}/>:
-      url?<div className={'image-view scroller '+(zoom?'zoom':'')}><img alt={file.name} src={url} onClick={()=>set(!zoom)} onError={()=>fail('Не удалось показать изображение')}/></div>:
+      url?<PhotoViewport key={url} url={url} name={file.name} fail={fail}/>:
       text!==undefined?<Markdown {...{s,text,close}}/>:<Busy/>}
   </Modal>
 }

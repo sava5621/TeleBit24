@@ -6,7 +6,8 @@ const {updater}=require('./updates.cjs')
 const {portalOrigin} = require('./transport.cjs')
 const APPID = 'TeleBit24.Bitrix24.Desktop'
 const root = path.join(__dirname,'..','out')
-const icon = path.join(root,'telebit24.ico')
+const icon = path.join(root,'mark.png')
+const titleBar=()=>({height:34,color:nativeTheme.shouldUseDarkColors?'#1d3853':'#d8ecfc',symbolColor:nativeTheme.shouldUseDarkColors?'#e7f4ff':'#173e62'})
 const prefsFile = path.join(app.getPath('userData'),'portal.json')
 const prefs = (()=>{try { return JSON.parse(fs.readFileSync(prefsFile,'utf8')) } catch {return {}}})()
 const savePrefs = ()=>fs.writeFileSync(prefsFile,JSON.stringify(prefs))
@@ -16,6 +17,7 @@ function setTheme(dark) {
   fs.writeFileSync(prefsFile,JSON.stringify({...prefs,theme}))
   prefs.theme = theme
   nativeTheme.themeSource = theme
+  if(process.platform==='win32')main.setTitleBarOverlay(titleBar())
   main.setBackgroundColor(themeBackground())
 }
 let main, tray, auth, portal, partition, quitting = false, badge = 0
@@ -218,6 +220,7 @@ async function action(name,p) {
     case 'link':
       if (!isHTTPS(p.url)) throw Error('Разрешены только ссылки HTTPS')
       return shell.openExternal(p.url)
+    case 'linkPreview': return require('./links.cjs').preview(p.url)
     case 'preview':
     case 'download': {
       if (!portal) throw Error('Войдите на портал')
@@ -270,8 +273,13 @@ function createMain() {
   })
   audioPermissions(session.defaultSession)
   main = new BrowserWindow({width:1240,height:830,minWidth:740,minHeight:550,show:false,icon,
+    ...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:titleBar()}:{}),
     title:'TeleBit24',backgroundColor:themeBackground(),autoHideMenuBar:true,
     webPreferences:{...secure,preload:path.join(__dirname,'preload.cjs'),backgroundThrottling:false}})
+  if(process.platform==='win32'&&app.isPackaged){
+    main.setAppDetails({appId:APPID,appIconPath:path.join(process.resourcesPath,'TeleBit24-1.8.ico'),appIconIndex:0,
+      relaunchCommand:'"'+process.execPath+'"',relaunchDisplayName:'TeleBit24'})
+  }
   main.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   main.webContents.on('will-navigate',e=>e.preventDefault())
   main.once('ready-to-show',show)

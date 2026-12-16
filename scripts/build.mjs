@@ -1,4 +1,5 @@
 import {build} from 'esbuild'
+import {emojis} from './emojis.mjs'
 import {speechFiles} from './speech.mjs'
 import {Resvg} from '@resvg/resvg-js'
 import {rcedit} from 'rcedit'
@@ -50,6 +51,8 @@ motif.forEach((name,i)=>{
 })
 await fs.writeFile('out/pattern.svg','<svg xmlns="http://www.w3.org/2000/svg" width="432" height="372">'+print+'</svg>')
 for (const name of ['telebit24.png','index.html','app.css']) await fs.copyFile('ui/'+name,'out/'+name)
+await fs.writeFile('out/emojis.json',JSON.stringify(emojis))
+await fs.copyFile('node_modules/emoji-datasource-twitter/img/twitter/sheets/32.png','out/emojis.png')
 await build({entryPoints:['ui/index.jsx'],bundle:true,minify:true,jsx:'automatic',outfile:'out/ui.js',define:{'process.env.NODE_ENV':'"production"'}})
 await build({entryPoints:['ui/sheet-worker.mjs'],bundle:true,minify:true,platform:'browser',outfile:'out/sheet-worker.js'})
 if (!process.argv.includes('--dist')) await speechFiles('.tools/speech')
@@ -58,20 +61,21 @@ if (process.argv.includes('--dist')) {
   const dir = process.env.TELEBIT24_DIST_DIR || 'release/TeleBit24'
   await fs.mkdir(stage+'/app',{recursive:true})
   await fs.mkdir(dir+'/resources',{recursive:true})
+  await fs.copyFile('out/telebit24.ico',dir+'/resources/TeleBit24-1.8.ico')
   await speechFiles(dir+'/resources/speech')
   await fs.writeFile(stage+'/package.json',JSON.stringify({name:pkg.name,main:pkg.main,productName:pkg.productName,version:pkg.version}))
   await build({entryPoints:['app/main.cjs'],bundle:true,platform:'node',external:['electron','bufferutil','utf-8-validate'],outfile:stage+'/app/main.cjs'})
   await fs.copyFile('app/preload.cjs',stage+'/app/preload.cjs')
   await fs.mkdir(stage+'/out')
-  for (const name of ['app.css','index.html','telebit24.png','mark.png','telebit24.ico','pattern.svg','ui.js','ui.css','sheet-worker.js']) {
+  for (const name of ['app.css','index.html','telebit24.png','emojis.png','mark.png','telebit24.ico','pattern.svg','ui.js','ui.css','sheet-worker.js']) {
     await fs.copyFile('out/'+name,stage+'/out/'+name)
   }
   await fs.cp(electronRoot,dir,{recursive:true,filter:f=>!f.endsWith('default_app.asar')&&!f.endsWith('electron.exe')})
   const exe = path.resolve(dir,'TeleBit24.exe')
   await fs.copyFile(path.join(electronRoot,'electron.exe'),exe)
   await rcedit(exe,{icon:path.resolve('out/telebit24.ico'),'version-string':{FileDescription:'TeleBit24',ProductName:'TeleBit24',OriginalFilename:'TeleBit24.exe',InternalName:'TeleBit24',CompanyName:'TeleBit24'},'product-version':pkg.version,'file-version':pkg.version})
-  const licenses = []
-  for (const dep of ['react','react-dom','scheduler','lucide-react','ws','marked','dompurify','highlight.js','xlsx']) {
+  const licenses = ['Twemoji graphics © Twitter and contributors, distributed via emoji-datasource-twitter, CC BY 4.0. https://github.com/jdecked/twemoji https://creativecommons.org/licenses/by/4.0/']
+  for (const dep of ['react','react-dom','scheduler','lucide-react','ws','marked','dompurify','highlight.js','xlsx','emoji-datasource-twitter','emojibase-data','ipaddr.js','htmlparser2','domelementtype','domhandler','entities','domutils','dom-serializer']) {
     const base = 'node_modules/'+dep
     const name = (await fs.readdir(base)).find(file=>/^license/i.test(file))
     licenses.push(dep+'\n'+await fs.readFile(path.join(base,name),'utf8'))

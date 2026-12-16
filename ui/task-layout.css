@@ -44,7 +44,6 @@
 .task-thread .composer-line{gap:3px;padding-inline:9px}
 .task-thread .composer textarea{font-size:15px;padding-inline:3px}
 .task-thread .reply-bar{padding-inline:12px}
-.task-thread .emojis{z-index:2}
 @container task (width < 744px){
   .with-chat .task-info{display:grid;grid-template-rows:46px minmax(0,1fr);grid-template-columns:minmax(0,1fr) auto}
   .with-chat .card-header{height:auto;grid-area:1/1;padding-right:6px}
@@ -68,7 +67,6 @@
   .task-thread .composer-line{min-height:46px;padding-block:4px}
   .task-thread .composer textarea{max-height:clamp(38px,11vh,106px)}
   .task-thread .reply-bar{padding-block:3px}
-  .task-thread .emojis{max-height:32vh;overflow-y:auto}
   .task-thread .messages{padding-block:7px 10px}
   .task-thread .history{overscroll-behavior:contain}
 }
@@ -90,7 +88,7 @@
   .task-thread .transcript-btn{font-size:12px}
 }
 @container discussion (max-width:420px){
-  .task-thread .dialog-info>svg{display:none}
+  .task-thread .dialog-info>svg:not(.task-pattern){display:none}
   .task-thread .messages{padding-inline:11px}
   .task-thread .thread-head{padding-inline:7px}
 }

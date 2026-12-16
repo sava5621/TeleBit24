@@ -13,7 +13,8 @@ function encode(obj, form = new URLSearchParams(), path = '') {
 const roleKeys = ['RESPONSIBLE_ID','CREATED_BY','ACCOMPLICE','AUDITOR']
 const select = ['ID','TITLE','DESCRIPTION','DEADLINE','STATUS','PRIORITY','CHANGED_DATE',
  'CREATED_BY','RESPONSIBLE_ID','ACCOMPLICES','AUDITORS','GROUP_ID','CHAT_ID','CREATED_DATE','ALLOW_CHANGE_DEADLINE','STATUS_CHANGED_BY',
- 'UF_TASK_WEBDAV_FILES','CLOSED_DATE','TAGS']
+ 'UF_TASK_WEBDAV_FILES','CLOSED_DATE','TAGS','START_DATE_PLAN','END_DATE_PLAN','PARENT_ID',
+ 'TASK_CONTROL','TIME_ESTIMATE','ALLOW_TIME_TRACKING','MATCH_WORK_TIME']
 function num(id) {
   if (!/^[1-9]\d{0,14}$/.test(String(id))) throw Error('Неверный номер записи')
   return Number(id)
@@ -210,6 +211,13 @@ class Portal {
       case 'pins': return call('im.v2.Chat.Pin.tail',{chatId:num(p.chatId),limit:50,order:{id:'DESC'},filter:p.last?{lastId:num(p.last)}:undefined})
       case 'find': return call('im.dialog.messages.search',{CHAT_ID:num(p.chatId),SEARCH_MESSAGE:search(),LIMIT:50})
       case 'people': return search().length>=2 ? call('user.search',{FIND:search(),ACTIVE:'Y'}) : []
+      case 'projects': return call('sonet_group.get',{ORDER:{NAME:'ASC'},FILTER:{ACTIVE:'Y',...(search()?{'%NAME':search()}:{})}})
+      case 'createGroup': {
+        const title=String(p.title||'').trim().slice(0,128)
+        const users=[...new Set((p.users||[]).map(num))].filter(id=>id!==this.user.id)
+        if(!title||!users.length)throw Error('Введите название и добавьте участников')
+        return num(await call('im.chat.add',{TYPE:'CHAT',TITLE:title,USERS:users}))
+      }
       case 'read': return call('im.dialog.read',{DIALOG_ID:dialog(p.id),MESSAGE_ID:num(p.message)})
       case 'send': {
         const message = String(p.text||'')
@@ -228,12 +236,40 @@ class Portal {
       case 'taskDetails': return this.taskDetails(p.id)
       case 'getTask': return (await call('tasks.task.get',{taskId:num(p.id),select})).task
       case 'complete':
+      case 'start':
+      case 'pause':
+      case 'defer':
+      case 'approve':
+      case 'disapprove':
       case 'renew': return call('tasks.task.'+action,{taskId:num(p.id)})
       case 'saveTask': {
         const title = String(p.title||'').trim().slice(0,255)
         if (!title) throw Error('Введите название задачи')
         const fields = {TITLE:title,DESCRIPTION:String(p.description||'').slice(0,50000),
           RESPONSIBLE_ID:num(p.responsible),PRIORITY:p.important?2:1,DEADLINE:p.deadline?new Date(p.deadline).toISOString():''}
+        for(const [key,field] of [['helpers','ACCOMPLICES'],['watchers','AUDITORS'],['tags','TAGS']]){
+          if(!Array.isArray(p[key]))continue
+          const values=[...new Set(p[key].map(v=>key==='tags'?String(v).trim().slice(0,100):num(v)).filter(Boolean))]
+          if(values.length||p.id)fields[field]=values.length?values:''
+        }
+        for(const [key,field] of [['control','TASK_CONTROL'],['flexible','ALLOW_CHANGE_DEADLINE'],['workTime','MATCH_WORK_TIME']]){
+          if(typeof p[key]==='boolean')fields[field]=p[key]?'Y':'N'
+        }
+        if(p.projectId!=null)fields.GROUP_ID=p.projectId?num(p.projectId):0
+        if(p.parentId!=null){
+          if(p.id&&String(p.parentId)===String(p.id))throw Error('Выберите другую родительскую задачу')
+          fields.PARENT_ID=p.parentId?num(p.parentId):0
+        }
+        if(p.startPlan!=null||p.endPlan!=null){
+          if((p.startPlan||p.endPlan)&&!(Date.parse(p.startPlan)<Date.parse(p.endPlan)))throw Error('Проверьте даты плана')
+          fields.START_DATE_PLAN=p.startPlan?new Date(p.startPlan).toISOString():''
+          fields.END_DATE_PLAN=p.endPlan?new Date(p.endPlan).toISOString():''
+        }
+        if(p.minutes!=null){
+          if(!Number.isSafeInteger(p.minutes)||p.minutes<0||p.minutes>10000000)throw Error('Проверьте оценку времени')
+          fields.TIME_ESTIMATE=p.minutes*60
+          if(p.minutes)fields.ALLOW_TIME_TRACKING='Y'
+        }
         const result = await call(p.id?'tasks.task.update':'tasks.task.add',{taskId:p.id?num(p.id):undefined,fields})
         return result.task || await this.command('getTask',{id:p.id||result.id})
       }

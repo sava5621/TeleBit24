@@ -12,7 +12,8 @@ app.whenReady().then(()=>{
     const link=path.join(dir,'TeleBit24.lnk')
     const old=fs.existsSync(link)?shell.readShortcutLink(link):null
     if (old && (old.appUserModelId!==id || !ours(old.target))) throw Error('Ярлык с таким именем уже есть')
-    if (!shell.writeShortcutLink(link,old?'update':'create',{target,cwd:path.dirname(target),icon:target,iconIndex:0,
+    const icon=path.join(path.dirname(target),'resources','TeleBit24-1.8.ico')
+    if (!shell.writeShortcutLink(link,old?'update':'create',{target,cwd:path.dirname(target),icon,iconIndex:0,
       description:'TeleBit24 · Чаты и задачи Битрикс24',appUserModelId:id})) throw Error('Не удалось создать ярлык')
     const result=shell.readShortcutLink(link)
     if (result.target!==target || result.appUserModelId!==id) throw Error('Не удалось проверить ярлык')

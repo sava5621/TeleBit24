@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom'
 import {Avatar,Busy,ErrorLine,IconButton,Linked,Modal,SearchBox,clock,day,dateTitle,follow} from './common'
 import {emoji,rxTitle,taskUrl} from './features.mjs'
 import {Attachment} from './media'
+import {Glyph} from './emoji'
 import {ChatMarkdown} from './markdown'
 import {summary} from './format.mjs'
 
@@ -15,7 +16,7 @@ export function ReactionBar({s,m}) {
       const users=item.ids.map(id=>id==s.me.id?'Вы':s.users[id]?.name).filter(Boolean)
       if(item.mine&&!users.includes('Вы'))users.unshift('Вы')
       return <button key={name} title={[rxTitle[name],users.join(', ')].filter(Boolean).join(' · ')} aria-label={rxTitle[name]+' · '+item.count} disabled={s.reacting[m.id]}
-        aria-pressed={item.mine} onClick={()=>s.react(m.id,name)}><span>{emoji[name]}</span>{item.count}</button>
+        aria-pressed={item.mine} onClick={()=>s.react(m.id,name)}><Glyph value={emoji[name]}/>{item.count}</button>
     })}
   </span>
 }
@@ -56,7 +57,7 @@ function ReactionPanel({s,m,anchor,close}) {
     {all&&<SearchBox placeholder="Найти реакцию" value={q} onChange={set} onSearch={()=>visible[0]&&choose(visible[0])}/>}
     <div className="reaction-grid">
       {visible.map(key=><button key={key} aria-label={rxTitle[key]} title={rxTitle[key]}
-        aria-pressed={!!s.reactions[m.id]?.[key]?.mine} onClick={()=>choose(key)}>{emoji[key]}</button>)}
+        aria-pressed={!!s.reactions[m.id]?.[key]?.mine} onClick={()=>choose(key)}><Glyph value={emoji[key]}/></button>)}
       {!all&&<IconButton label="Все реакции" icon={ChevronDown} size={19} onClick={()=>expand(true)}/>}
     </div>
     {!visible.length&&<p className="empty">Таких реакций нет</p>}

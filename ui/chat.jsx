@@ -1,7 +1,10 @@
 import {Fragment,useState,useRef,useEffect,useLayoutEffect,useMemo} from 'react'
 import {ArrowDown,ArrowLeft,Bell,BellOff,Check,CheckCheck,Maximize2,MessageCircle,Mic,LoaderCircle,Paperclip,Pin,Reply,Search,SendHorizontal,Smile,Users,X,SquarePen,CaseSensitive,Image as ImageIcon} from 'lucide-react'
 import {Attachment,VoiceRecorder,photoRatio} from './media'
-import {fileKind,emoji} from './features.mjs'
+import {fileKind} from './features.mjs'
+import {EmojiPicker,richEmoji} from './emoji'
+import {LinkPreview} from './links'
+import {NewGroup} from './people'
 import {ChatMarkdown,FormatBar} from './markdown'
 import {formatSelection,openFence,summary} from './format.mjs'
 import {Members,Pins,ReactionBar,ReactionPicker} from './extras'
@@ -19,7 +22,7 @@ function preview(m){
 }
 const lower=t=>t.toLocaleLowerCase('ru')
 const participants=new Intl.PluralRules('ru')
-const status=(s,c)=>s.typing[c.id]?'печатает…':c.group?(c.count?c.count+' '+({one:'участник',few:'участника',many:'участников'}[participants.select(c.count)]||'участников'):'Групповой чат'):
+const status=(s,c)=>s.typing[c.id]?'печатает…':c.isTask?(c.taskId?'Задача №'+c.taskId:'Чат задачи'):c.group?(c.count?c.count+' '+({one:'участник',few:'участника',many:'участников'}[participants.select(c.count)]||'участников'):'Групповой чат'):
   c.online?'в сети':c.activity?'Последняя активность '+dateTitle(moment(c.activity)).toLowerCase()+' в '+clock(moment(c.activity)):'Нет данных о присутствии'
 
 function Receipt({c,m}) {
@@ -32,9 +35,10 @@ function Receipt({c,m}) {
 export function Chats({s}) {
   const q=lower(s.query.trim()), input=useRef(null)
   const [creating,begin]=useState(false)
+  const [making,group]=useState(false)
   const [folders,open]=useState(null), [context,popup]=useState(null)
   const people=usePeople(s,creating||!s.folder?q:'')
-  const rows=Object.values(s.chats).filter(c=>!c.taskOnly && (creating||inFolder(s.folder,c)) && (!q || lower(c.title+' '+(c.last?.text||'')).includes(q)))
+  const rows=Object.values(s.chats).filter(c=>(!c.taskOnly||s.folder) && (creating||inFolder(s.folder,c)) && (!q || lower(c.title+' '+(c.last?.text||'')).includes(q)))
     .sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(b.last?.date||0)-(a.last?.date||0))
   const extra=people.filter(p=>!rows.some(r=>r.id===p.id))
   const recent=s.errors.recent
@@ -52,7 +56,7 @@ export function Chats({s}) {
     {!creating && <FolderTabs s={s} open={open}/>}
     <div className="scroller" key={s.folderId}>
       {recent && <ErrorLine error={recent} retry={()=>s.recent()}/>}
-      {creating && <div className="caption">Новый диалог</div>}
+      {creating && <><button className="person blue" onClick={()=>group(true)}><Users size={23}/>Новая группа</button><div className="caption">Новый диалог</div></>}
       {rows.filter(c=>!creating||!c.group).map(c=>{
         const m=c.last,active=c.id===s.dialog,draft=!active&&s.drafts[c.id]?.trim()
         const photo=m?.attachments?.some(f=>fileKind(f)==='image')
@@ -61,12 +65,12 @@ export function Chats({s}) {
           onContextMenu={e=>{e.preventDefault();popup({c,x:e.clientX,y:e.clientY})}}>
           <Avatar size={51} item={c} online/>
           <span className="row-body">
-            <span className="row-line">{c.group && <Users size={15} strokeWidth={2.2}/>}<strong className="ellipsis">{c.title}</strong>
+            <span className="row-line">{c.group && !c.isTask && <Users size={15} strokeWidth={2.2}/>}<strong className="ellipsis">{c.title}</strong>
               {s.isMuted(c)&&<BellOff size={14} className="mute-icon" aria-label="Уведомления отключены"/>}
               {m && <time>{m.author==s.me.id && <Receipt c={c} m={m}/>}{day(m.date)===day(Date.now())?clock(m.date):shortDate(m.date)}</time>}
             </span>
             <span className="row-line secondary"><span className="ellipsis">{s.typing[c.id]?<em>печатает…</em>:
-              draft?<><em className="red">Черновик </em>{summary(draft)}</>:m?<>{c.group && s.users[m.author] && <em>{m.author==s.me.id?'Вы':s.users[m.author].name.split(' ')[0]}{': '}</em>}{photo&&<ImageIcon className="preview-icon" size={15}/>}{preview(m)}</>:'Нет сообщений'}</span>
+              draft?<><em className="red">Черновик </em>{summary(draft)}</>:m?<>{c.group && s.users[m.author] && <em>{m.author==s.me.id?'Вы':s.users[m.author].name.split(' ')[0]}{': '}</em>}{photo&&<ImageIcon className="preview-icon" size={15}/>}{richEmoji(preview(m))}</>:'Нет сообщений'}</span>
               {c.counter>0?<b className="counter">{c.counter}</b>:c.pinned?<Pin size={15} fill="currentColor" className="pin"/>:null}
             </span>
           </span>
@@ -76,9 +80,11 @@ export function Chats({s}) {
       {extra.map(p=><PersonRow key={p.id} user={p} pick={choose}/>)}
       {!rows.length&&!extra.length&&!s.loading.recent&&!recent && <p className="empty">{q?'Ничего не найдено':s.folder&&!creating?'В папке пока нет чатов':'Начните диалог с коллегой'}</p>}
       {s.loading.recent?<Busy/>:s.hasChats&&!creating&&<button className="more" onClick={()=>s.recent(true)}>Ещё чаты</button>}
+      {s.folderId==='task-chats'&&s.pages&&<button className="more" disabled={s.loading.tasks} onClick={()=>s.taskList(true)}>Ещё обсуждения задач</button>}
     </div>
     {context&&<ChatPopup s={s} state={context} close={()=>popup(null)} open={open}/>}
     {folders&&<FolderDialog s={s} state={folders} open={open}/>}
+    {making&&<NewGroup s={s} close={()=>group(false)} created={()=>{group(false);begin(false)}}/>}
   </aside>
 }
 
@@ -109,6 +115,7 @@ function Bubble({s,c,m,prev,next,original,reply,searching,photos}) {
       </div>}
       {other.map((file,i)=><Attachment s={s} c={c} key={file.id||i} file={file}/>)}
       {!!(m.formatted||m.text)?.trim()&&<ChatMarkdown s={s} text={m.formatted||m.text}/>}
+      {!m.deleted&&<LinkPreview s={s} text={m.text} meta={m.link}/>}
       <span className="bubble-meta">
         {!m.deleted&&<ReactionBar {...{s,m}}/>}
         <span className="stamp" title={new Date(m.date).toLocaleString('ru-RU')}>{m.edited?'изм. ':''}{clock(m.date)}
@@ -119,7 +126,6 @@ function Bubble({s,c,m,prev,next,original,reply,searching,photos}) {
   </div>
 }
 
-const emoticons=[...new Set([...('😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😋 😎 🤩 🥳 🤔 🧐 😴 😬 😢 😭 😮 👋 🤝 👍 👎 👏 🙏 💪 ✌️ ❤️ 💙 🔥 💯 ✨ 🎉 🚀 ✅ ☕ 🥹 🫶 😅 😭 😐 😱 🤗 👌 🫡 😏 🤷 😒 🙈 😵‍💫 😈 🥲 👀 👇 ✍️ 🤞 🏆 💚 💛 💜 🧡 🤍 🖤 🌹 🌸 🎂 🥂 🌞 🌙 🐱 🐶 💻 📌 ⏰ ⚡️ 👨‍💻 👩‍💻').split(' '),...Object.values(emoji)])]
 function Composer({s,c,reply,setReply,toEnd,embedded}) {
   const id=c.id
   const [text,update]=useState(s.drafts[id]||'')
@@ -203,12 +209,13 @@ function Composer({s,c,reply,setReply,toEnd,embedded}) {
       {!pending&&!text.trim()&&!file&&!reply?<IconButton className="mic" icon={Mic} size={25} label="Записать голосовое" onClick={()=>{toggle(false);record(true)}}/>:
         <IconButton className={'send '+(pending?'spin':'')} icon={pending?LoaderCircle:SendHorizontal} size={26} label="Отправить" disabled={pending||!text.trim()&&!file} onClick={submit}/>}
     </div>
+    {!!text&&<LinkPreview s={s} text={text}/>}
     {formatting&&<FormatBar {...{s,text,apply}}/>}
-    {emojis&&<div className="emojis">{emoticons.map(x=><button key={x} onClick={()=>{
+    {emojis&&<EmojiPicker s={s} close={()=>{toggle(false);area.current?.focus()}} onPick={x=>{
       const el=area.current,pos=el.selectionStart+x.length
       edit(text.slice(0,el.selectionStart)+x+text.slice(el.selectionEnd))
       requestAnimationFrame(()=>{el.focus();el.setSelectionRange(pos,pos)})
-    }}>{x}</button>)}</div>}
+    }}/>}
   </div>
 }
 
@@ -261,9 +268,9 @@ export function Thread({s,c,taskId}) {
       {search!==null?<><SearchBox focus value={search} onChange={v=>{setSearch(v);setHits(null)}} onSearch={find} placeholder="Найти сообщение"/>
         {waiting?<LoaderCircle className="spin"/>:<IconButton icon={Search} label="Искать в истории" onClick={find}/>}
         <IconButton icon={X} label="Закрыть поиск" onClick={close}/></>:
-        <>{!embedded&&s.fromTask&&<IconButton label="К задаче" icon={ArrowLeft} onClick={()=>s.openTask(s.fromTask)}/>}
+        <>{!embedded&&(s.fromTask||c.taskId)&&<IconButton label="К задаче" icon={ArrowLeft} onClick={()=>s.openTask(s.fromTask||c.taskId)}/>}
           <button type="button" className="dialog-info" disabled={!c.group} title={c.group?'Участники группы':c.title} onClick={()=>showMembers(true)}>
-            {embedded?<MessageCircle className="blue" size={22}/>:<Avatar item={c} size={42} online/>}<span className="heading"><strong className="ellipsis">{embedded?'Чат задачи':c.title}</strong>
+            <Avatar item={c} size={embedded?32:42} online/><span className="heading"><strong className="ellipsis">{embedded?'Чат задачи':c.title}</strong>
             <small className={'ellipsis '+(s.typing[id]||c.online?'blue':'')}>{status(s,c)}</small></span></button>
           <IconButton label={muteLabel(s,c)} size={20} icon={s.isMuted(c)?BellOff:Bell} onClick={()=>s.toggleMute(c)}/>
           <IconButton label="Поиск по переписке" icon={Search} onClick={()=>setSearch('')}/>

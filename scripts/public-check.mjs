@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 
 const staged=process.argv.includes('--staged')
 const allowed=/^(?:\.gitignore|LICENSE|(?:README|DESIGN|PRODUCT|SECURITY)\.md|package(?:-lock)?\.json|app\/(?:[\w-]+\.cjs|reactions\.json)|ui\/(?:[\w-]+\.(?:jsx|mjs|css)|index\.html)|scripts\/[\w-]+\.(?:cjs|mjs|ps1)|test\/[\w-]+\.test\.mjs|installer\/TeleBit24\.nsi|\.github\/workflows\/release\.yml)$/
-const screenshot=/^docs\/screenshots\/(?:logo-dark|chats|tasks|folders|reactions|markdown|markdown-file|excel|voice)\.png$/
+const screenshot=/^docs\/screenshots\/(?:logo-dark|chats|tasks|board|folders|reactions|markdown|markdown-file|excel|voice)\.png$/
 // The approved original carries a provenance signature. Screenshots may contain
 // pixel data and colour information only. Review their visible content separately.
 function approvedImage(name,data){

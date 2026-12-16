@@ -1,5 +1,6 @@
 const {contextBridge,ipcRenderer} = require('electron')
 contextBridge.exposeInMainWorld('telebit24',{
+  windows:process.platform==='win32',
   call: async(name,data={})=>{
     const result = await ipcRenderer.invoke('action',name,data)
     if (result.error) throw Error(result.error)

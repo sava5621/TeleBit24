@@ -40,7 +40,6 @@
 .composer-line{align-items:flex-end;padding-block:9px}
 .composer-line textarea{font-size:15.5px}
 .composer-line button[aria-expanded=true]{color:var(--blue);background:var(--control)}
-.emojis button{font-family:'Segoe UI Emoji'}
 .draft-photo{width:44px;height:44px;object-fit:cover;border-radius:6px}
 @container conversation (width < 550px){
   .messages{padding-inline:13px}
@@ -90,9 +89,7 @@
 .photo-bare>.bubble-meta{position:absolute;bottom:6px;right:7px;padding:2px 7px;border-radius:12px;background:#0b1725ac;pointer-events:none}
 .photo-bare>.bubble-meta .stamp{margin:0;color:white}
 .photo-count{white-space:nowrap;font-variant-numeric:tabular-nums}
-.viewer.image .image-view{min-height:0;flex:1}
-.viewer.image .image-view img{display:block;flex-shrink:1}
-.viewer.image .image-view.zoom img{max-width:none;max-height:none}
+
 .viewer.image header{gap:6px}
 
 /* Inline Markdown and code */

@@ -1,6 +1,8 @@
 import {useEffect,useState,useRef,useLayoutEffect} from 'react'
 import {BookOpen, Check, CircleAlert, LoaderCircle, Megaphone, Palette, Rocket, Search, X} from 'lucide-react'
 import {person} from './model.mjs'
+import {richEmoji} from './emoji'
+import {patternCells,patternSeed} from './discussions.mjs'
 import {taskUrl} from './features.mjs'
 
 const hues=['#499de1','#a274da','#ea865a','#56b779','#e67290','#479ad0','#5bbab7','#c66bc4','#dfaa38']
@@ -13,6 +15,12 @@ export function Avatar({item,size=48,online=false}) {
   const Icon=pictures[item?.icon]
   const [failed,setFailed]=useState(null)
   const src=typeof item?.photo==='string' && item.photo
+  if(item?.isTask){
+    const seed=item.pattern||patternSeed(name),hue=seed%360
+    return <svg aria-hidden="true" className="task-pattern" width={size} height={size} viewBox="0 0 7 7" style={{background:'hsl('+hue+' 55% 90%)'}}>
+      {patternCells(seed).map(([x,y])=><rect key={x+':'+y} x={x+1} y={y+1} width={1} height={1} rx=".09" fill={'hsl('+hue+' 58% 40%)'}/>)}
+    </svg>
+  }
   return <span aria-hidden="true" className="avatar" style={{'--tone':color,width:size,height:size,fontSize:size*.376}}>
     {src && /^https:\/\//.test(src) && failed!==src?<img alt="" src={src} onError={()=>setFailed(src)}/>:
       Icon?<Icon size={size*.54} strokeWidth={1.85}/>:letters}
@@ -68,7 +76,7 @@ export function follow(s,href) {
 }
 export function Linked({text,s}) {
   return String(text||'').split(/(https:\/\/[^\s<>"\]]+|\/(?:company\/personal\/user\/\d+\/|workgroups\/group\/\d+\/)?(?:tasks\/)?task\/view\/\d+\/?(?:\?[^\s<>"\]]*)?)/gi).map((part,i)=>{
-    if(!(i%2))return part
+    if(!(i%2))return richEmoji(part)
     const url=part.replace(/[.,!):;]+$/,'')
     const id=taskUrl(url,s.host)
     return <span key={i}><a href={url} onClick={e=>{e.preventDefault();follow(s,url)}}>{id?'Задача №'+id:url}</a>{part.slice(url.length)}</span>

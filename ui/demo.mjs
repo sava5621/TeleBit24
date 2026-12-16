@@ -46,6 +46,10 @@ export function createDemo() {
     ['Обновить список подрядчиков',1,3,2000,5,'','Маркетинг']
   ].map(([title,responsibleId,createdBy,time,status,description,group],i)=>({id:1142-i,title,responsibleId,createdBy,
     responsible:people[responsibleId-1],creator:people[createdBy-1],deadline:at(time),changedDate:at(i*60),status,description,priority:i===0?2:1,group:{name:group},chatId:i===0?100:0}))
+  tasks[0].chatId=20100
+  history.chat20100=history.chat20.map(m=>({...m,id:m.id+1000,params:m.params?.REPLY_ID?{REPLY_ID:m.params.REPLY_ID+1000}:m.params}))
+  const projectsList=[...new Set(tasks.map(t=>t.group.name))].map((NAME,i)=>({ID:i+1,NAME}))
+  for(const t of tasks)t.groupId=projectsList.find(row=>row.NAME===t.group.name).ID
   tasks[0].accomplicesData=[people[2]]
   tasks[0].auditorsData=[people[3]]
   tasks[0].ufTaskWebdavFiles=[11,12]
@@ -53,6 +57,7 @@ export function createDemo() {
   tasks[0].tags=['Тексты','Каталог']
   const sample=new Blob(['Товар,Цвет,Артикул,Описание\nБлокнот,Синий,014,Готово\nПапка,Серый,025,На проверке\nПенал,Зелёный,032,В работе'],{type:'text/csv'})
   let serial=5000
+  const groups={}
   return {user:people[0],async call(name,p) {
     switch (name) {
       case 'recent':return {items}
@@ -61,7 +66,15 @@ export function createDemo() {
         {id:22,author_id:3,date:at(42),text:'Перенёс срок задачи «Обсудить вёрстку на телефоне»',notify_tag:'TASKS|TASK|1140',notify_read:'N'},
         {id:19,author_id:4,date:at(1440),text:'Пригласила вас в рабочую группу «Дизайн-студия»',notify_read:'Y'}
       ]}
-      case 'members':return people.slice(0,7)
+      case 'members':return groups[p.id]||people.slice(0,7)
+      case 'createGroup':{
+        const chatId=++serial,id='chat'+chatId
+        groups[id]=people.filter(person=>person.id===1||p.users.map(Number).includes(person.id))
+        history[id]=[]
+        items.unshift({id,chat_id:chatId,title:p.title,chat:{user_counter:groups[id].length}})
+        return chatId
+      }
+      case 'projects':return projectsList.filter(g=>g.NAME.toLowerCase().includes((p.query||'').toLowerCase()))
       case 'pins':return {pins:p.chatId===100?[history.chat20[7],history.chat20[1]].map(m=>({id:m.id,messageId:m.id,message:m})):[]}
       case 'reaction':return true
       case 'history':return {messages:p.before?[]:history[p.id]||[],users:people,reactions:p.id==='chat20'?[{messageId:207,reactionCounters:{like:2,redHeart:1},reactionUsers:{like:[2,3],redHeart:[4]}}]:[]}
@@ -71,10 +84,26 @@ export function createDemo() {
         files:[{id:11,name:'План коллекции.pdf',size:1682034,label:'Задача'},{id:12,name:'Карточки товаров.csv',blob:sample,size:sample.size,label:'Задача'}],
         checklist:[{id:1,title:'Проверить названия товаров',done:true},{id:2,title:'Согласовать описания с Анной',done:false}]}:{})}
       case 'saveTask':{
-        const t={...tasks.find(t=>t.id==p.id),...p,id:p.id||++serial,responsibleId:p.responsible,createdBy:1,priority:p.important?2:1,
+        const old=tasks.find(t=>t.id==p.id)
+        const t={...old,...p,id:p.id||++serial,responsibleId:p.responsible,createdBy:old?.createdBy||1,priority:p.important?2:1,
           responsible:people[p.responsible-1],changedDate:at(0)}
-        tasks.unshift(t)
+        if(p.helpers)t.accomplicesData=people.filter(u=>p.helpers.includes(String(u.id)))
+        if(p.watchers)t.auditorsData=people.filter(u=>p.watchers.includes(String(u.id)))
+        if(p.projectId!=null){t.groupId=p.projectId;t.group={name:projectsList.find(g=>g.ID==p.projectId)?.NAME}}
+        if(p.minutes!=null)t.timeEstimate=p.minutes*60
+        if(p.control!=null)t.taskControl=p.control
+        if(p.flexible!=null)t.allowChangeDeadline=p.flexible
+        if(p.workTime!=null)t.matchWorkTime=p.workTime
+        if(p.startPlan!=null){t.startDatePlan=p.startPlan;t.endDatePlan=p.endPlan}
+        if(old)tasks[tasks.indexOf(old)]=t
+        else tasks.unshift(t)
         return t
+      }
+      case 'start':case 'pause':case 'renew':case 'complete':case 'defer':case 'approve':case 'disapprove':{
+        const t=tasks.find(t=>t.id==p.id)
+        t.status={start:3,pause:2,renew:2,complete:t.taskControl&&t.createdBy!=1&&t.createdBy!=t.responsibleId?4:5,defer:6,approve:5,disapprove:2}[name]
+        t.changedDate=at(0)
+        return {task:t}
       }
       case 'send':return {id:++serial,file:p.file && {id:serial,name:p.file.name,size:p.file.size,isVoiceNote:!!p.file.voice,isTranscribable:false,
         blob:new Blob([Uint8Array.from(atob(p.file.content),c=>c.charCodeAt(0))],{type:p.file.voice?(p.file.name.endsWith('m4a')?'audio/mp4':'audio/webm'):p.file.mime})}}

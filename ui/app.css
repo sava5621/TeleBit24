@@ -82,7 +82,11 @@ small{font-size:13px;color:var(--muted)}
 .pending{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:36px;color:var(--blue);max-width:100%}
 .pending span{max-width:100%}
 .shell,.work,.panes,.list-head,.row-line,.chat-row,.task-row,.person,header,.heading,.composer-line,.reply-bar,.actions,.account,.drawer>button{display:flex;align-items:center;min-width:0}
-.shell{height:100vh;align-items:stretch}
+.windows{--caption:34px}
+.window-caption{height:var(--caption);display:flex;align-items:center;gap:8px;padding:0 150px 0 11px;background:light-dark(#d8ecfc,#1d3853);color:light-dark(#173e62,#e7f4ff);font-size:13px;font-weight:600;app-region:drag;-webkit-app-region:drag}
+.window-caption img{width:21px;height:21px;-webkit-user-drag:none}
+.windows .welcome{min-height:calc(100vh - var(--caption))}
+.shell{height:calc(100vh - var(--caption,0px));align-items:stretch;position:relative}
 nav,aside,main,.work,.drawer,.account,.heading{display:flex;flex-direction:column;min-height:0;min-width:0}
 nav{flex:0 0 var(--rail);background:var(--nav);align-items:center;color:#b9c9d8;z-index:1}
 nav .round{color:inherit}
@@ -173,9 +177,18 @@ header{border-bottom:1px solid var(--divider);padding:0 17px 0 20px;justify-cont
 .send svg{fill:currentColor;stroke-width:1.2}
 .reply-bar{padding:6px 18px;color:var(--blue);gap:12px;border-bottom:1px solid var(--divider)}
 .reply-bar span{flex:1;color:light-dark(#253847,var(--ink))}
-.emojis{position:absolute;bottom:100%;right:12px;display:grid;grid-template-columns:repeat(9,1fr);padding:10px;background:var(--panel);border-radius:15px;box-shadow:var(--pop);max-width:94%;max-height:min(310px,45vh);overflow-y:auto;z-index:3}
-.emojis button{padding:4px;font-size:21px;border-radius:6px}
-.emojis button:hover{background:var(--hover)}
+.glyph{display:inline-block;width:1em;height:1em;line-height:1!important;vertical-align:-.12em;color:transparent!important;background:url(emojis.png) no-repeat;background-size:65.875em 65.875em;overflow:hidden;white-space:nowrap;flex:none}
+.emoji-panel{position:absolute;bottom:calc(100% + 4px);right:9px;display:flex;flex-direction:column;width:min(358px,96%);max-height:min(350px,60vh);padding:10px 8px;background:var(--panel);border-radius:15px;box-shadow:var(--pop);z-index:5}
+.emoji-panel button{display:grid;place-items:center;min-height:32px;border-radius:7px}
+.emoji-panel button:hover,.emoji-tabs button[aria-pressed=true]{background:var(--control);color:var(--blue)}
+.emoji-tabs,.emoji-search{display:flex;align-items:center;color:var(--icon)}
+.emoji-search input{border-radius:18px;background:var(--field);color:var(--ink);border:1px solid var(--stroke);padding:6px 12px;flex:1}
+.emoji-search button{font-size:21px;width:38px}
+.emoji-tabs{padding-block:5px;border-bottom:1px solid var(--divider)}
+.emoji-tabs button{flex:1}
+.emoji-scroll{display:grid;grid-template-columns:repeat(auto-fill,minmax(32px,1fr));overflow:auto;overscroll-behavior:contain;gap:2px;font-size:23px;padding-top:6px}
+.emoji-panel input:focus{border-color:var(--blue)}
+.emoji-scroll.variants{background:var(--field);border-radius:8px;max-height:17vh;flex:none;padding:4px}
 .filters{display:flex;justify-content:space-evenly;flex:none;border-bottom:1px solid var(--divider)}
 .filters button{position:relative;padding:5px 3px 12px;color:light-dark(#627280,var(--muted));font-size:13px;font-weight:600}
 .filters .chosen,.filters button:hover{color:var(--blue)}

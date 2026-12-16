@@ -1,3 +1,5 @@
+import {portalLink} from './links.mjs'
+import {taskReference} from './discussions.mjs'
 export function plain(input='') {
   return String(input || '').replace(/\[BR\]|<br\s*\/?>/gi,'\n')
     .replace(/\[URL=([^\]]+)\]([^\[]*)\[\/URL\]/gi,(_,url,label)=>url===label?label:label+' '+url)
@@ -65,7 +67,7 @@ export function messageContent(input) {
   const text=chatText(input)
   return {text,formatted:/\[USER=/i.test(input)?chatText(input,true):undefined}
 }
-export function message(m,files={}) {
+export function message(m,files={},urls={}) {
   const keys=m.params?.FILE_ID || m.params?.fileId || m.fileId || m.params?.file_id || m.fileIds
   const refs = (Array.isArray(keys)?keys:[keys]).filter(Boolean)
   const attachments=refs.map(id=>files[id] || {id,name:'Вложение'}).concat(m.file?.name?[m.file]:[])
@@ -76,11 +78,11 @@ export function message(m,files={}) {
     date:moment(m.date || m.dateCreate) || Date.now(), ...messageContent(m.text??m.message??m.messageText),system:!!m.isSystem,
     read:positive(m.viewedByOthers??m.viewed_by_others)||/^(read|readed|viewed)$/i.test(m.status||''),
     attachments:attachments.map(file=>({...file,messageId:Number(m.id)||file.messageId||file.message_id,chatId:file.chatId||file.chat_id||m.chatId||m.chat_id})),
-    reply:Number(m.params?.REPLY_ID || m.replyId || 0),edited:!!(m.params?.IS_EDITED==='Y'||m.edited)}
+    link:portalLink(m,urls),reply:Number(m.params?.REPLY_ID || m.replyId || 0),edited:!!(m.params?.IS_EDITED==='Y'||m.edited)}
 }
 export function chat(row,me) {
   const id = String(row.id), u = row.user && person(row.user)
-  return {id,group:id.startsWith('chat'),chatId:Number(row.chat_id||row.chatId||row.chat?.id||id.match(/^chat(\d+)$/)?.[1]),
+  return {id,...taskReference(row),group:id.startsWith('chat'),chatId:Number(row.chat_id||row.chatId||row.chat?.id||id.match(/^chat(\d+)$/)?.[1]),
     title:plain(row.title||u?.name||row.chat?.name||'Чат'),color:row.avatar?.color||u?.color,
     photo:row.avatar?.url||u?.photo||row.chat?.avatar,online:!id.startsWith('chat')&&!!u?.online,activity:u?.activity,until:u?.until,
     pinned:row.pinned===true||row.pinned==='Y',counter:+row.counter||0,
@@ -94,7 +96,7 @@ export function mergeMessages(...batches) {
     if (!row.id) continue
     const old = map.get(row.id)
     const attachments = row.attachments?.length && (row.attachments[0].urlDownload || !old?.attachments?.length) ? row.attachments : old?.attachments || []
-    map.set(row.id,{...old,...row,attachments,read:!!(old?.read||row.read)})
+    map.set(row.id,{...old,...row,attachments,link:row.link||(row.text===old?.text?old?.link:undefined),read:!!(old?.read||row.read)})
   }
   return [...map.values()].sort((a,b)=>a.id-b.id)
 }
@@ -110,7 +112,7 @@ export function task(t) {
   const helpers=members(t.accomplices||t.ACCOMPLICES,t.accomplicesData)
   const watchers=members(t.auditors||t.AUDITORS,t.auditorsData)
   return {id:String(t.id??t.ID),title:plain(t.title||t.TITLE),description:plain(t.description||t.DESCRIPTION),
-    raw:t.description||t.DESCRIPTION||'',status:Number(t.status||t.STATUS||2),
+    raw:t.description||t.DESCRIPTION||'',status:Number(t.status||t.STATUS||2),action:t.action||t.ACTION,
     deadline:moment(t.deadline||t.DEADLINE),important:Number(t.priority||t.PRIORITY)===2,
     changed:moment(t.changedDate||t.CHANGED_DATE||t.createdDate),
     owner:String(t.responsibleId||t.RESPONSIBLE_ID||t.responsible?.id||''),
@@ -119,7 +121,11 @@ export function task(t) {
     created:moment(t.createdDate||t.CREATED_DATE),closed:moment(t.closedDate||t.CLOSED_DATE),
     tags:arr(t.tags||t.TAGS).map(tag=>plain(tag.name||tag.NAME||tag)).filter(Boolean),
     attached:arr(t.ufTaskWebdavFiles||t.UF_TASK_WEBDAV_FILES).length,
-    project:plain(t.group?.name),chatId:Number(t.chatId||t.CHAT_ID)}
+    project:plain(t.group?.name),projectId:String(+(t.groupId||t.GROUP_ID||t.group?.id)||''),
+    parentId:String(+(t.parentId||t.PARENT_ID)||''),minutes:Math.round((+t.timeEstimate||+t.TIME_ESTIMATE||0)/60),
+    startPlan:moment(t.startDatePlan||t.START_DATE_PLAN),endPlan:moment(t.endDatePlan||t.END_DATE_PLAN),
+    control:positive(t.taskControl??t.TASK_CONTROL),flexible:!negative(t.allowChangeDeadline??t.ALLOW_CHANGE_DEADLINE),
+    workTime:positive(t.matchWorkTime??t.MATCH_WORK_TIME),chatId:Number(t.chatId||t.CHAT_ID)}
 }
 export const participating = (t,id)=>[t.owner,t.creator,...t.people].includes(String(id))
 export const finished = t=>[5,7].includes(t.status)
@@ -130,7 +136,7 @@ export function pushMessage(p,me,dialogs,command='') {
   const chats=byId(p.chat||p.chats)
   const group = chats[chatId] || p.chat?.[chatId] || (p.chat?.id?p.chat:null)
   const users=arr(p.users).map(person)
-  const msg = message(m,byId(p.files))
+  const msg = message(m,byId(p.files),byId(p.urls||p.urlPreviews))
   if (!msg.author && p.senderId) msg.author=Number(p.senderId)
   const explicit = m.dialogId||p.dialogId||m.dialog_id
   const direct = (msg.author===Number(me)?(m.recipientId||m.toUserId||p.toUserId||p.recipientId):msg.author)
@@ -140,8 +146,11 @@ export function pushMessage(p,me,dialogs,command='') {
   if (!/^(chat)?[1-9]\d*$/.test(id) || !msg.id) return null
   const peer=users.find(u=>u.id===id)
   const title = peer?.name || group?.name || group?.title || p.chatTitle
-  return {id,msg,users,chatId,entry:known||dialogs[id]||{id,chatId,group:id.startsWith('chat'),
-    title:plain(title||'Чат '+id.replace('chat','')),photo:peer?.photo||group?.avatar,counter:0,unknown:!title}}
+  const entry=known||dialogs[id]||{id,chatId,group:id.startsWith('chat'),
+    title:plain(title||'Чат '+id.replace('chat','')),photo:peer?.photo||group?.avatar,counter:0,unknown:!title}
+  const ref=taskReference(group||p)
+  if(ref.isTask&&entry.group){entry.isTask=true;entry.taskId=ref.taskId||entry.taskId}
+  return {id,msg,users,chatId,entry}
 }
 export function taskEvent(command,p) {
   const data=p.fields||p.data||p

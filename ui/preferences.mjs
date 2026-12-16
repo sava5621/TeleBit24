@@ -17,13 +17,15 @@ export function readSettings(key) {
 }
 export function inFolder(folder,chat) {
   if(!folder) return true
+  if(folder.id==='task-chats')return !!chat.isTask
+  if(chat.isTask&&folder.id==='groups')return false
   if (folder.exclude?.includes(chat.id)) return false
-  return folder.ids.includes(chat.id) || !!(chat.group?folder.groups:folder.personal)
+  return folder.ids.includes(chat.id) || !!(chat.isTask?folder.tasks:chat.group?folder.groups:folder.personal)
 }
 export function setMembership(folder,chat,include) {
   const ids=folder.ids.filter(id=>id!==chat.id)
   const exclude=(folder.exclude||[]).filter(id=>id!==chat.id)
   if (include) ids.push(chat.id)
-  else if (chat.group?folder.groups:folder.personal) exclude.push(chat.id)
+  else if (chat.isTask?folder.tasks:chat.group?folder.groups:folder.personal) exclude.push(chat.id)
   return {...folder,ids,exclude}
 }
