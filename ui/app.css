@@ -172,7 +172,7 @@ header{border-bottom:1px solid var(--divider);padding:0 17px 0 20px;justify-cont
 .composer{position:relative;flex:none;background:var(--panel)}
 .composer-line,.reply-bar{gap:5px;padding:10px 15px}
 .composer-line{min-height:58px;align-items:flex-end}
-.composer textarea{flex:1;padding:8px 6px;font-size:16px;line-height:22px;max-height:132px}
+.composer textarea,.composer .draft-marks{padding:8px 6px;font-size:16px;line-height:22px;max-height:132px}
 .send,.send:disabled{color:#259ae3}
 .send svg{fill:currentColor;stroke-width:1.2}
 .reply-bar{padding:6px 18px;color:var(--blue);gap:12px;border-bottom:1px solid var(--divider)}

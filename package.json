@@ -1,7 +1,7 @@
 {
   "name": "telebit24-desktop",
   "productName": "TeleBit24",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "Чаты и задачи Битрикс24 для Windows",
   "private": true,
   "license": "MIT",
@@ -18,6 +18,7 @@
   "devDependencies": {
     "@electron/asar": "4.3.4",
     "@resvg/resvg-js": "2.6.2",
+    "az": "0.2.3",
     "dompurify": "3.5.1",
     "electron": "45.7.0",
     "emoji-datasource-twitter": "16.0.0",

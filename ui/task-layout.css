@@ -42,7 +42,7 @@
 .task-thread .messages{padding:12px 15px 17px}
 .task-thread .pin-strip{padding:8px 14px}
 .task-thread .composer-line{gap:3px;padding-inline:9px}
-.task-thread .composer textarea{font-size:15px;padding-inline:3px}
+.task-thread .composer textarea,.task-thread .composer .draft-marks{font-size:15px;padding-inline:3px}
 .task-thread .reply-bar{padding-inline:12px}
 @container task (width < 744px){
   .with-chat .task-info{display:grid;grid-template-rows:46px minmax(0,1fr);grid-template-columns:minmax(0,1fr) auto}

@@ -278,6 +278,11 @@ async function action(name,p) {
     case 'quit': app.quit(); return
     case 'theme': setTheme(p.dark===true); return
     case 'preference': setNotify(p.value); return
+    case 'editDraft': {
+      if(!['undo','redo','cut','copy','paste','selectAll'].includes(p.command))throw Error('Неизвестная команда')
+      main.webContents[p.command]()
+      return
+    }
     case 'bell': return notify(p)
     case 'badge': badge=Number(p.count); setTray(); return
     case 'reconnect': portal?.reconnect(); return
@@ -340,10 +345,21 @@ function createMain() {
     done({cancel:!(details.resourceType==='image'&&trusted&&isHTTPS(url.href))})
   })
   audioPermissions(session.defaultSession)
+  const spelling=session.defaultSession
+  spelling.setSpellCheckerEnabled(true)
+  if(process.platform!=='darwin'){
+    const languages=['ru','en-US'].filter(lang=>spelling.availableSpellCheckerLanguages.includes(lang))
+    if(languages.length)spelling.setSpellCheckerLanguages(languages)
+  }
   main = new BrowserWindow({width:1240,height:830,minWidth:740,minHeight:550,show:false,icon,
     ...(process.platform==='win32'?{titleBarStyle:'hidden',titleBarOverlay:titleBar()}:{}),
     title:'TeleBit24',backgroundColor:themeBackground(),autoHideMenuBar:true,
-    webPreferences:{...secure,preload:path.join(__dirname,'preload.cjs'),backgroundThrottling:false}})
+    webPreferences:{...secure,preload:path.join(__dirname,'preload.cjs'),spellcheck:true,backgroundThrottling:false}})
+  main.webContents.on('context-menu',(_event,params)=>{
+    if(!params.isEditable)return
+    const {x,y,misspelledWord,dictionarySuggestions,editFlags}=params
+    main.webContents.send('draft-menu',{x,y,word:misspelledWord,suggestions:dictionarySuggestions||[],flags:editFlags})
+  })
   if(process.platform==='win32'&&app.isPackaged){
     main.setAppDetails({appId:APPID,appIconPath:path.join(process.resourcesPath,'TeleBit24-1.8.ico'),appIconIndex:0,
       relaunchCommand:'"'+process.execPath+'"',relaunchDisplayName:'TeleBit24'})

@@ -1,0 +1,13 @@
+.draft-field{position:relative;flex:1;min-width:0}
+.draft-field textarea{display:block;width:100%}
+.draft-marks{position:absolute;inset:0;pointer-events:none;user-select:none;overflow:hidden;color:transparent;white-space:pre-wrap;overflow-wrap:break-word}
+.draft-marks span{text-decoration:underline wavy light-dark(#146ab0,#72c3ff);text-decoration-thickness:1px;text-underline-offset:2px;text-decoration-skip-ink:none}
+.draft-marks span.spelling{text-decoration-color:light-dark(#ca3838,#ff7373)}
+.chat-popup.draft-menu{z-index:20;width:250px;max-height:calc(100vh - 60px);border:1px solid var(--divider);overscroll-behavior:contain}
+.chat-popup.draft-menu button{min-height:33px;padding:7px 10px}
+.draft-menu button.blue{font-weight:600}
+.draft-menu kbd{font:12px "Segoe UI",sans-serif;color:var(--muted);margin-left:auto}
+.draft-fixes{padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid var(--divider)}
+.draft-hint{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;padding:6px 10px}
+.draft-hint svg{flex:none}
+.draft-menu button:focus-visible{background:var(--control)}

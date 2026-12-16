@@ -38,7 +38,7 @@
 .chat-row .row-line.secondary .counter{font-size:13px}
 .muted-chat:not(.active) .row-line.secondary .counter{background:light-dark(#6f7f8e,#526577)}
 .composer-line{align-items:flex-end;padding-block:9px}
-.composer-line textarea{font-size:15.5px}
+.composer-line textarea,.composer-line .draft-marks{font-size:15.5px}
 .composer-line button[aria-expanded=true]{color:var(--blue);background:var(--control)}
 .draft-photo{width:44px;height:44px;object-fit:cover;border-radius:6px}
 @container conversation (width < 550px){

@@ -3,6 +3,7 @@ import {ArrowDown,ArrowLeft,Bell,BellOff,Check,CheckCheck,Maximize2,MessageCircl
 import {Attachment,VoiceRecorder,photoRatio} from './media'
 import {fileKind} from './features.mjs'
 import {EmojiPicker,richEmoji} from './emoji'
+import {DraftField} from './draft'
 import {LinkPreview} from './links'
 import {NewGroup} from './people'
 import {ChatMarkdown,FormatBar} from './markdown'
@@ -189,7 +190,8 @@ function Composer({s,c,reply,setReply,toEnd,embedded}) {
     <div className="composer-line">
       <input type="file" hidden ref={picker} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
       <IconButton label="Прикрепить файл" icon={Paperclip} size={25} disabled={pending} onClick={()=>picker.current.click()}/>
-      <textarea rows={1} placeholder="Написать сообщение..." aria-label="Сообщение" ref={area} value={text} readOnly={pending}
+      <DraftField {...{area,text,edit}}>
+      <textarea rows={1} spellCheck lang="ru" placeholder="Написать сообщение..." aria-label="Сообщение" ref={area} value={text} readOnly={pending}
         onFocus={e=>{if(embedded){s.taskEditor={id,element:e.currentTarget};s.markRead()}}}
         onBlur={()=>{if(embedded)s.taskEditor=null}}
         onChange={e=>edit(e.target.value)} onPaste={e=>{if(e.clipboardData.files[0]){e.preventDefault();choose(e.clipboardData.files[0])}}}
@@ -203,6 +205,7 @@ function Composer({s,c,reply,setReply,toEnd,embedded}) {
           }
           if (e.key==='Escape'){if(!emojis&&!formatting){setReply(null);attach(null)}toggle(false);format(false)}
         }}/>
+      </DraftField>
       <IconButton icon={CaseSensitive} size={23} label="Форматирование Markdown" className="format-button" disabled={pending}
         aria-expanded={formatting} onMouseDown={e=>e.preventDefault()} onClick={()=>{toggle(false);format(!formatting);area.current.focus()}}/>
       <IconButton icon={Smile} size={25} label="Эмодзи" disabled={pending} aria-expanded={emojis} onClick={()=>{format(false);toggle(!emojis)}}/>

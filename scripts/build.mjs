@@ -55,6 +55,9 @@ await fs.writeFile('out/emojis.json',JSON.stringify(emojis))
 await fs.copyFile('node_modules/emoji-datasource-twitter/img/twitter/sheets/32.png','out/emojis.png')
 await build({entryPoints:['ui/index.jsx'],bundle:true,minify:true,jsx:'automatic',outfile:'out/ui.js',define:{'process.env.NODE_ENV':'"production"'}})
 await build({entryPoints:['ui/sheet-worker.mjs'],bundle:true,minify:true,platform:'browser',outfile:'out/sheet-worker.js'})
+await build({entryPoints:['ui/grammar-worker.mjs'],bundle:true,minify:true,platform:'browser',outfile:'out/grammar-worker.js',
+  banner:{js:await fs.readFile('node_modules/az/dist/az.js','utf8')},
+  loader:{'.dawg':'binary','.intdawg':'binary','.array':'binary'}})
 if (!process.argv.includes('--dist')) await speechFiles('.tools/speech')
 if (process.argv.includes('--dist')) {
   const stage = await fs.mkdtemp('.tools/package-')
@@ -67,7 +70,7 @@ if (process.argv.includes('--dist')) {
   await build({entryPoints:['app/main.cjs'],bundle:true,platform:'node',external:['electron','bufferutil','utf-8-validate'],outfile:stage+'/app/main.cjs'})
   await fs.copyFile('app/preload.cjs',stage+'/app/preload.cjs')
   await fs.mkdir(stage+'/out')
-  for (const name of ['app.css','index.html','telebit24.png','emojis.png','mark.png','telebit24.ico','pattern.svg','ui.js','ui.css','sheet-worker.js']) {
+  for (const name of ['app.css','index.html','telebit24.png','emojis.png','mark.png','telebit24.ico','pattern.svg','ui.js','ui.css','sheet-worker.js','grammar-worker.js']) {
     await fs.copyFile('out/'+name,stage+'/out/'+name)
   }
   await fs.cp(electronRoot,dir,{recursive:true,filter:f=>!f.endsWith('default_app.asar')&&!f.endsWith('electron.exe')})
@@ -80,6 +83,8 @@ if (process.argv.includes('--dist')) {
     const name = (await fs.readdir(base)).find(file=>/^license/i.test(file))
     licenses.push(dep+'\n'+await fs.readFile(path.join(base,name),'utf8'))
   }
+  licenses.push('Az.js 0.2.3 https://github.com/deNULL/Az.js\n'+(await fs.readFile('LICENSE','utf8')).replace(/Copyright [^\n]*/,'Copyright (c) Denis Olshin'))
+  licenses.push('OpenCorpora Russian morphological dictionary, source revision 394551, packaged by Az.js (pymorphy2 format). https://opencorpora.org/ CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/')
   await fs.writeFile(dir+'/THIRD_PARTY.txt',licenses.join('\n\n'))
   // Keep the illustrated guide usable offline, including its relative links.
   const guide=await fs.readFile('README.md','utf8')
