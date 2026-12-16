@@ -1,0 +1,245 @@
+const {Pull} = require('./transport.cjs')
+const reactions = require('./reactions.json')
+
+function encode(obj, form = new URLSearchParams(), path = '') {
+  for (const [k,v] of Object.entries(obj)) {
+    if (v == null) continue
+    const name = path ? path+'['+k+']' : k
+    if (typeof v === 'object') encode(v,form,name)
+    else form.append(name,String(v))
+  }
+  return form
+}
+const roleKeys = ['RESPONSIBLE_ID','CREATED_BY','ACCOMPLICE','AUDITOR']
+const select = ['ID','TITLE','DESCRIPTION','DEADLINE','STATUS','PRIORITY','CHANGED_DATE',
+ 'CREATED_BY','RESPONSIBLE_ID','ACCOMPLICES','AUDITORS','GROUP_ID','CHAT_ID','CREATED_DATE','ALLOW_CHANGE_DEADLINE','STATUS_CHANGED_BY',
+ 'UF_TASK_WEBDAV_FILES','CLOSED_DATE','TAGS']
+function num(id) {
+  if (!/^[1-9]\d{0,14}$/.test(String(id))) throw Error('Неверный номер записи')
+  return Number(id)
+}
+function dialog(id) {
+  if (!/^(chat|sg)?[1-9]\d{0,14}$/.test(String(id))) throw Error('Неверный диалог')
+  return String(id)
+}
+const failure = (message,code)=>Object.assign(Error(message),{code})
+
+class Portal {
+  constructor({origin,session,identity,send}) {
+    this.origin = origin
+    this.session = session
+    this.user = {...identity.user,id:num(identity.user.id)}
+    this.csrf = identity.csrf
+    this.send = send
+    this.pending = new Map()
+    this.webMethods = new Set()
+    this.taskDownloads = new Map()
+    this.pull = new Pull({origin,send,getConfig:()=>this.request('pull.config.get',{CACHE:'N'})})
+    if (identity.config?.channels?.private?.id) this.pull.config = identity.config
+  }
+  close() {
+    this.closed = true
+    this.pull.stop()
+    this.taskDownloads.clear()
+    this.csrf = null
+  }
+  async request(method, data={},web=this.webMethods.has(method)) {
+    if (this.closed) throw Error('Сеанс завершён')
+    const form = encode(data)
+    form.set('sessid',this.csrf)
+    const route=web?'/bitrix/services/main/ajax.php?action='+encodeURIComponent(method):'/rest/'+method+'.json'
+    const result = await this.session.fetch(this.origin+route,{
+      method:'POST', credentials:'include', redirect:'error',
+      headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','X-Requested-With':'XMLHttpRequest',
+        ...(web&&this.csrf?{'X-Bitrix-Csrf-Token':this.csrf}:{})},
+      body:form.toString(),signal:AbortSignal.timeout(method==='im.v2.File.upload'?120000:25000)
+    }).catch(()=>{throw failure('Нет ответа от портала. Проверьте соединение.','NETWORK')})
+    const payload = await result.json().catch(()=>({error:result.status===401 || result.headers.get('content-type')?.includes('text/html')?'NO_AUTH_FOUND':'FORMAT'}))
+    if (this.closed) throw Error('Сеанс завершён')
+    if (payload.sessid) this.csrf = payload.sessid
+    if(web&&payload.status==='error') {
+      payload.error=payload.errors?.[0]?.code||'METHOD_ERROR'
+      payload.error_description=payload.errors?.[0]?.message
+    }
+    // Some portals expose IM controllers only as the web client's named actions.
+    // Fall back only if the server explicitly reports an unknown read method.
+    if(!web && /^(ERROR_)?(METHOD_NOT_FOUND|UNKNOWN_METHOD)$/i.test(String(payload.error)) &&
+       ['im.v2.Chat.Message.list','im.v2.Chat.Message.tail','im.v2.Chat.Pin.tail'].includes(method)) {
+      this.webMethods.add(method)
+      return this.request(method,data,true)
+    }
+    if (payload.error || !result.ok) {
+      const code = String(payload.error || result.status)
+      if (/NO_AUTH|AUTHORIZ|SESSION|WRONG_AUTH|INVALID_CREDENTIALS|TOKEN_EXPIRED|INVALID_TOKEN/i.test(code) || result.status===401) {
+        this.pull.stop()
+        this.send({type:'expired'})
+        throw failure('Войдите на портал ещё раз','AUTH')
+      }
+      if (/QUERY_LIMIT|OVERLOAD/.test(code)) throw Error('Портал временно ограничил запросы. Повторите позже.')
+      if (/ACCESS|DENIED|FORBIDDEN/.test(code)) throw Error('Нет доступа к этой записи на портале')
+      const reason=method==='im.v2.Disk.File.transcribe'&&({
+        FILE_NOT_TRANSCRIBABLE:'Битрикс24 не поддерживает расшифровку этого файла',
+        TRANSCRIPTION_NOT_ACTIVE:'Расшифровка на портале отключена',
+        LIMIT_IS_EXCEEDED_BAAS:'Лимит расшифровок Битрикс24 исчерпан',
+        TRANSCRIPTION_SERVICE_ERROR:'Сервис расшифровки Битрикс24 временно недоступен',
+        FILE_SIZE_EXCEEDED:'Запись слишком большая для расшифровки в Битрикс24'
+      })[code]
+      throw failure(String(reason || payload.error_description || 'Портал не выполнил запрос ('+code+')').slice(0,200),code)
+    }
+    return web?payload.data:payload.result
+  }
+  async taskList(pages) {
+    const cmd = {}
+    for (const role of roleKeys) {
+      const start = pages ? pages[role] : 0
+      if (!Number.isInteger(start) || start<0) continue
+      cmd[role] = 'tasks.task.list?'+encode({order:{CHANGED_DATE:'desc'}, filter:{[role]:this.user.id},select,start})
+    }
+    const result = await this.request('batch',{halt:0,cmd})
+    const tasks = new Map(), next = {}
+    for (const role of Object.keys(cmd)) {
+      const rows = result?.result?.[role]?.tasks
+      if (!Array.isArray(rows)) throw Error('Не удалось получить задачи. Проверьте доступ к модулю задач.')
+      for (const t of rows) tasks.set(String(t.id),t)
+      const more = Number(result.result_next?.[role])
+      if (more>0) next[role] = more
+    }
+    return {tasks:[...tasks.values()],pages:Object.keys(next).length?next:null}
+  }
+  async taskDetails(id) {
+    const taskId=num(id)
+    const pack=await this.request('batch',{halt:0,cmd:{
+      detail:'tasks.task.get?'+encode({taskId,select}),
+      checklist:'task.checklistitem.getlist?TASKID='+taskId
+    }})
+    const task=pack.result?.detail?.task
+    if (!task?.id) throw Error('Не удалось получить подробности задачи. Проверьте права доступа.')
+    const values=x=>x&&typeof x==='object'?Object.values(x):[]
+    const ids=[...new Set(values(task.ufTaskWebdavFiles||task.UF_TASK_WEBDAV_FILES).map(x=>String(x.id||x.ID||x)).filter(x=>/^[1-9]\d*$/.test(x)))]
+    const files=[]
+    const add=(raw,key,label)=>{
+      const name=raw?.NAME||raw?.name
+      const url=raw?.DOWNLOAD_URL||raw?.urlDownload
+      const object=raw?.OBJECT_ID||raw?.objectId
+      const fileKey=taskId+':'+key
+      if (name && (url||object)) this.taskDownloads.set(fileKey,{url,object})
+      else this.taskDownloads.delete(fileKey)
+      files.push({id:fileKey,name:name||'Вложение №'+key,size:Number(raw?.SIZE||raw?.size)||0,label,
+        taskFile:fileKey,unavailable:!this.taskDownloads.has(fileKey)})
+    }
+    for (let i=0;i<ids.length;i+=50) {
+      const chunk=ids.slice(i,i+50)
+      const cmd=Object.fromEntries(chunk.map(key=>['file'+key,'disk.attachedObject.get?id='+num(key)]))
+      const response=await this.request('batch',{halt:0,cmd})
+      for (const key of chunk) add(response.result?.['file'+key],key,'Задача')
+    }
+    const checklist=values(pack.result?.checklist).map(row=>{
+      const attachments=values(row.ATTACHMENTS||row.attachments)
+      attachments.forEach((file,i)=>add(file,'item'+row.ID+'-'+i,row.TITLE||'Чек-лист'))
+      return {id:String(row.ID||row.id),title:row.TITLE||row.title,done:row.IS_COMPLETE==='Y'||row.isComplete===true,
+        parent:Number(row.PARENT_ID??row.parentId??-1)}
+    })
+    return {task,files,checklist,checklistError:!!pack.result_error?.checklist}
+  }
+  async fileLocation(key) {
+    const file=this.taskDownloads.get(key)
+    if (!file) throw Error('Вложение недоступно. Откройте задачу заново.')
+    if (file.url) return file.url
+    const raw=await this.request('disk.file.get',{id:num(file.object)})
+    if (!raw.DOWNLOAD_URL) throw Error('Нет доступа к файлу')
+    return raw.DOWNLOAD_URL
+  }
+  async run(action,p={}) {
+    // Limit IPC to the actions the two screens support. Never retry a write.
+    if (!['recent','history','tasks','getTask','taskDetails','people','find','dialog','pins','members','notices'].includes(action)) return this.command(action,p)
+    const key = JSON.stringify([action,p])
+    if (!this.pending.has(key)) this.pending.set(key,this.command(action,p).finally(()=>this.pending.delete(key)))
+    return this.pending.get(key)
+  }
+  async command(action,p) {
+    const call = (method,params)=>this.request(method,params)
+    const search = ()=>String(p.query||'').trim().slice(0,160)
+    switch (action) {
+      case 'recent': return call('im.recent.list',{LIMIT:50,OFFSET:Math.max(Number(p.offset)||0,0),GET_ORIGINAL_TEXT:'Y'})
+      case 'dialog': return call('im.dialog.get',{DIALOG_ID:dialog(p.id)})
+      case 'receipts': {
+        const ids=[...new Set(p.ids.map(dialog))].slice(0,50)
+        const cmd=Object.fromEntries(ids.map(id=>['chat_'+id,'im.dialog.get?DIALOG_ID='+id]))
+        const batch=await call('batch',{cmd,halt:0})
+        const output={}
+        for (const id of ids) {
+          const d=batch.result?.['chat_'+id]
+          if (d) output[id]={readed_list:d.readed_list||d.readedList,last_message_views:d.last_message_views||d.lastMessageViews}
+        }
+        return output
+      }
+      case 'history': {
+        if (p.chatId && !this.legacyHistory) {
+          const page=p.before||p.after
+          try {
+            const data=await call('im.v2.Chat.Message.'+(page?'tail':'list'),{chatId:num(p.chatId),limit:50,
+              ...(page?{filter:{lastId:num(page)},order:{id:p.after?'ASC':'DESC'}}:{ignoreMark:'N'})})
+            if (data?.messages) return data
+          } catch(e) {
+            if (e.code==='AUTH'||e.code==='NETWORK') throw e
+            if (/METHOD_NOT_FOUND|UNKNOWN_METHOD|method not found/i.test(e.message)) this.legacyHistory=true
+          }
+        }
+        return call('im.dialog.messages.get',{DIALOG_ID:dialog(p.id),LIMIT:50,
+          LAST_ID:p.before?num(p.before):undefined,FIRST_ID:p.after?num(p.after):undefined})
+      }
+      case 'members': return call('im.dialog.users.list',{DIALOG_ID:dialog(p.id),LIMIT:50,LAST_ID:p.last?num(p.last):0})
+      case 'notices': return call('im.notify.get',{LIMIT:30,CONVERT_TEXT:'N',...(p.last?{LAST_ID:num(p.last),LAST_TYPE:p.type===1?1:3}:{})})
+      case 'reaction': {
+        if (typeof p.reaction!=='string'||!Object.hasOwn(reactions,p.reaction)) throw Error('Нет такой реакции')
+        try {return await call('im.v2.Chat.Message.Reaction.'+(p.remove?'delete':'add'),{messageId:num(p.messageId),reaction:p.reaction})}
+        catch(e){
+          if(!p.remove&&e.code==='REACTION_NOT_FOUND')throw Error('Ваш портал пока не поддерживает эту реакцию')
+          throw e
+        }
+      }
+      case 'transcribe': {
+        const fields={chatId:num(p.chatId),fileId:num(p.fileId)}
+        if(p.messageId)fields.messageId=num(p.messageId)
+        try {return await this.request('im.v2.Disk.File.transcribe',fields,true)}
+        catch(e){
+          if(!/^(ERROR_)?(METHOD_NOT_FOUND|UNKNOWN_METHOD)$/i.test(e.code||''))throw e
+          return this.request('im.v2.Disk.File.transcribe',fields,false)
+        }
+      }
+      case 'pins': return call('im.v2.Chat.Pin.tail',{chatId:num(p.chatId),limit:50,order:{id:'DESC'},filter:p.last?{lastId:num(p.last)}:undefined})
+      case 'find': return call('im.dialog.messages.search',{CHAT_ID:num(p.chatId),SEARCH_MESSAGE:search(),LIMIT:50})
+      case 'people': return search().length>=2 ? call('user.search',{FIND:search(),ACTIVE:'Y'}) : []
+      case 'read': return call('im.dialog.read',{DIALOG_ID:dialog(p.id),MESSAGE_ID:num(p.message)})
+      case 'send': {
+        const message = String(p.text||'')
+        if (message.length>20000) throw Error('Сократите сообщение до 20 000 символов')
+        if (p.file) {
+          const {name,content} = p.file
+          if (!name || typeof content!=='string' || content.length>28e6 || !/^[a-zA-Z0-9+/=]+$/.test(content)) throw Error('Файл недоступен или больше 20 МБ')
+          const result = await call('im.v2.File.upload',{dialogId:dialog(p.id),fields:{name:String(name).slice(0,255),content,message}})
+          return {id:num(result.messageId),file:result.file}
+        }
+        if (!message.trim()) throw Error('Введите сообщение')
+        const id = await call('im.message.add',{DIALOG_ID:dialog(p.id),MESSAGE:message,REPLY_ID:p.reply?num(p.reply):undefined})
+        return {id:num(id)}
+      }
+      case 'tasks': return this.taskList(p.pages)
+      case 'taskDetails': return this.taskDetails(p.id)
+      case 'getTask': return (await call('tasks.task.get',{taskId:num(p.id),select})).task
+      case 'complete':
+      case 'renew': return call('tasks.task.'+action,{taskId:num(p.id)})
+      case 'saveTask': {
+        const title = String(p.title||'').trim().slice(0,255)
+        if (!title) throw Error('Введите название задачи')
+        const fields = {TITLE:title,DESCRIPTION:String(p.description||'').slice(0,50000),
+          RESPONSIBLE_ID:num(p.responsible),PRIORITY:p.important?2:1,DEADLINE:p.deadline?new Date(p.deadline).toISOString():''}
+        const result = await call(p.id?'tasks.task.update':'tasks.task.add',{taskId:p.id?num(p.id):undefined,fields})
+        return result.task || await this.command('getTask',{id:p.id||result.id})
+      }
+      default: throw Error('Неизвестная команда')
+    }
+  }
+}
+
+module.exports = {Portal,encode,roleKeys}

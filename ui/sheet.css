@@ -1,0 +1,26 @@
+.viewer.sheet{width:min(96vw,1280px)}
+.worksheet{display:flex;flex-direction:column;min-height:0;flex:1;--cell:light-dark(#eef4f7,#213244)}
+.sheet-tools,.sheet-tabs,.cell-text{display:flex;align-items:center;gap:8px;flex:none}
+.sheet-tools{padding:9px 16px;white-space:nowrap;font-size:13px;border-bottom:1px solid var(--divider)}
+.sheet-tools>svg{color:var(--green)}
+.sheet-tools strong{margin-right:auto;max-width:28%;font-size:15px}
+.sheet-tools .searchbox{max-width:300px;min-width:145px;margin-inline:8px;height:32px}
+.sheet-tools .round{width:30px;height:30px}
+.sheet-tools span{color:var(--muted);font-variant-numeric:tabular-nums}
+.sheet-grid{flex:1;overflow:auto;min-height:0;background:var(--field);user-select:text}
+.sheet-grid table{border-spacing:0;font-size:14px;cursor:cell;font-variant-numeric:tabular-nums}
+.sheet-grid th,.sheet-grid td{padding:7px 12px;border-right:1px solid var(--divider);border-bottom:1px solid var(--divider);min-width:98px;max-width:310px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-grid th{font-weight:600;background:var(--cell);color:var(--muted);font-size:12px;position:sticky;left:0;z-index:1}
+.sheet-grid tr th:first-child{min-width:48px}
+.sheet-grid thead th{top:0;left:auto;z-index:2}
+.sheet-grid thead th:first-child{left:0;z-index:3}
+.sheet-grid td:hover{background:var(--hover)}
+.sheet-grid td.selected{outline:2px solid var(--blue);outline-offset:-2px;background:var(--control)}
+.cell-text{padding:7px 14px;font-size:14px;border-bottom:1px solid var(--divider)}
+.cell-text b{color:var(--blue);min-width:44px}
+.cell-text span{user-select:text;max-height:70px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.sheet-tabs{border-top:1px solid var(--divider);padding-inline:10px;overflow:auto}
+.sheet-tabs button{font-size:14px;white-space:nowrap;flex:none;font-weight:600;color:var(--muted);padding:11px 15px;border-bottom:3px solid transparent}
+.sheet-tabs button:hover{background:var(--hover)}
+.sheet-tabs [aria-pressed=true]{color:var(--blue);border-color:currentColor}
+.sheet-note{padding:7px 14px}

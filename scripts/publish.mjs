@@ -1,0 +1,39 @@
+import {execFileSync} from 'node:child_process'
+import {createReadStream,readFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {repo,assetName} from '../app/updates.cjs'
+
+const pkg=JSON.parse(readFileSync('package.json','utf8'))
+const tag='v'+pkg.version
+if(!/^v\d+\.\d+\.\d+$/.test(tag)||pkg.repository!=='github:'+repo)throw Error('Check release configuration')
+const output=(cmd,args)=>execFileSync(cmd,args,{encoding:'utf8',windowsHide:true}).trim()
+const git=(...args)=>output('git',args)
+if(git('status','--porcelain')||git('rev-parse','HEAD')!==git('rev-parse',tag+'^{commit}'))throw Error('Expected a clean checkout at '+tag)
+const gh=(...args)=>output('gh',args)
+const repository=['--repo','github.com/'+repo]
+const api=endpoint=>JSON.parse(gh('api','--hostname','github.com','repos/'+repo+'/'+endpoint))
+const hashes=new Map()
+for(const name of [assetName,assetName+'.sha256']){
+  const hash=createHash('sha256')
+  for await(const part of createReadStream('release/'+name))hash.update(part)
+  hashes.set(name,hash.digest('hex'))
+}
+if(readFileSync('release/'+assetName+'.sha256','utf8').trim()!==hashes.get(assetName)+'  '+assetName)throw Error('Mismatched checksum file')
+if(api('commits/'+tag).sha!==git('rev-parse','HEAD'))throw Error('The published tag points to another revision')
+const notes=[
+  '## Установка для Windows x64',
+  'Скачайте [TeleBit24-Setup-x64.exe](https://github.com/'+repo+'/releases/download/'+tag+'/'+assetName+') и запустите его. Права администратора не нужны. Установщик без цифровой подписи может вызвать предупреждение Windows.',
+  'После установки откройте TeleBit24 из меню «Пуск». Укажите адрес облачного Битрикс24 и войдите в своём аккаунте.',
+  ...(tag==='v1.7.0'?['## Что нового','Первый публичный выпуск TeleBit24. Добавлены выделение упоминаний, предпросмотр таблиц с поиском и выбором листа, проверка и установка обновлений через GitHub Releases. Для нового профиля нужен повторный вход.']:[]),
+  'SHA-256 \n\n    '+hashes.get(assetName)
+].join('\n\n')
+console.log('Preparing '+repo+' '+tag)
+gh('release','create',tag,...repository,'--draft','--verify-tag','--title','TeleBit24 '+pkg.version,'--notes',notes,
+  ...[...hashes.keys()].map(name=>'release/'+name))
+const draft=api('releases?per_page=100').find(r=>r.tag_name===tag&&r.draft)
+if(!draft||draft.assets.length!==hashes.size)throw Error('Review release draft and uploads')
+for(const [name,hash] of hashes){
+  const asset=draft.assets.find(a=>a.name===name)
+  if(asset?.state!=='uploaded'||asset.digest!=='sha256:'+hash)throw Error('Check GitHub asset digest: '+name)
+}
+console.log(gh('release','edit',tag,...repository,'--draft=false','--latest'))

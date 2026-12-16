@@ -1,0 +1,80 @@
+import {build} from 'esbuild'
+import {speechFiles} from './speech.mjs'
+import {Resvg} from '@resvg/resvg-js'
+import {rcedit} from 'rcedit'
+import {createPackage} from '@electron/asar'
+import {createRequire} from 'node:module'
+import path from 'node:path'
+import fs from 'node:fs/promises'
+import React from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import * as icons from 'lucide-react'
+const require = createRequire(import.meta.url)
+const pkg = JSON.parse(await fs.readFile('package.json','utf8'))
+const electronRoot = path.dirname(require('electron'))
+await fs.mkdir('out',{recursive:true})
+await fs.mkdir('.tools',{recursive:true})
+const mark = await fs.readFile('ui/mark.svg','utf8')
+const sizes = [16,24,32,48,64,128,256]
+const ico = Buffer.alloc(6+16*sizes.length)
+ico.writeUInt16LE(1,2)
+ico.writeUInt16LE(sizes.length,4)
+let pos = ico.length
+const parts = sizes.map((size,i)=>{
+  const png = Buffer.from(new Resvg(mark,{fitTo:{mode:'width',value:size}}).render().asPng())
+  const start = 6+16*i
+  ico[start] = ico[start+1] = size%256
+  ico.writeUInt16LE(1,start+4)
+  ico.writeUInt16LE(32,start+6)
+  ico.writeUInt32LE(png.length,start+8)
+  ico.writeUInt32LE(pos,start+12)
+  pos += png.length
+  return png
+})
+await fs.writeFile('out/telebit24.ico',Buffer.concat([ico,...parts]))
+// Staggered line icons echo the small conversations in the wallpaper.
+const motif = ['Camera','Star','Coffee','Heart','Sparkles','Headphones','Sun','Bird','Cloud','Paperclip','Candy',
+ 'Send','Shell','Music2','MessageCircle','Moon','Plane','IceCreamCone','PawPrint','Smile','Rocket','Feather',
+ 'Flower2','Pizza','Bike','Fish','Cherry','Gamepad2','Leaf','Umbrella','Cat','Gem','Lightbulb','Crown','Gift','Sailboat']
+let print = ''
+motif.forEach((name,i)=>{
+  const row = Math.floor(i/6), x=27+(i%6)*72+(row%2)*30, y=32+row*62+Math.sin(i*29)*5
+  const size=21+Math.floor(Math.sin(i*15)*6)+i%4
+  const symbol=renderToStaticMarkup(React.createElement(icons[name],{size,strokeWidth:1.55,color:'#345c67'}))
+  print+='<g transform="translate('+x+' '+y+') rotate('+(i*137%64-32)+') translate('+(-size/2)+' '+(-size/2)+')">'+symbol+'</g>'
+  print+='<path d="M '+(x+26)+' '+(y+19)+'h6m-3-3v6" stroke="#345c67" stroke-linecap="round" stroke-width="1.5"/><circle cx="'+(x-22)+'" cy="'+(y-20)+'" r="1.7" fill="#345c67"/>'
+})
+await fs.writeFile('out/pattern.svg','<svg xmlns="http://www.w3.org/2000/svg" width="432" height="372">'+print+'</svg>')
+for (const name of ['mark.svg','index.html','app.css']) await fs.copyFile('ui/'+name,'out/'+name)
+await build({entryPoints:['ui/index.jsx'],bundle:true,minify:true,jsx:'automatic',outfile:'out/ui.js',define:{'process.env.NODE_ENV':'"production"'}})
+await build({entryPoints:['ui/sheet-worker.mjs'],bundle:true,minify:true,platform:'browser',outfile:'out/sheet-worker.js'})
+if (!process.argv.includes('--dist')) await speechFiles('.tools/speech')
+if (process.argv.includes('--dist')) {
+  const stage = await fs.mkdtemp('.tools/package-')
+  const dir = process.env.TELEBIT24_DIST_DIR || 'release/TeleBit24'
+  await fs.mkdir(stage+'/app',{recursive:true})
+  await fs.mkdir(dir+'/resources',{recursive:true})
+  await speechFiles(dir+'/resources/speech')
+  await fs.writeFile(stage+'/package.json',JSON.stringify({name:pkg.name,main:pkg.main,productName:pkg.productName,version:pkg.version}))
+  await build({entryPoints:['app/main.cjs'],bundle:true,platform:'node',external:['electron','bufferutil','utf-8-validate'],outfile:stage+'/app/main.cjs'})
+  await fs.copyFile('app/preload.cjs',stage+'/app/preload.cjs')
+  await fs.mkdir(stage+'/out')
+  for (const name of ['app.css','index.html','mark.svg','telebit24.ico','pattern.svg','ui.js','ui.css','sheet-worker.js']) {
+    await fs.copyFile('out/'+name,stage+'/out/'+name)
+  }
+  await fs.cp(electronRoot,dir,{recursive:true,filter:f=>!f.endsWith('default_app.asar')&&!f.endsWith('electron.exe')})
+  const exe = path.resolve(dir,'TeleBit24.exe')
+  await fs.copyFile(path.join(electronRoot,'electron.exe'),exe)
+  await rcedit(exe,{icon:path.resolve('out/telebit24.ico'),'version-string':{FileDescription:'TeleBit24',ProductName:'TeleBit24',OriginalFilename:'TeleBit24.exe',InternalName:'TeleBit24',CompanyName:'TeleBit24'},'product-version':pkg.version,'file-version':pkg.version})
+  const licenses = []
+  for (const dep of ['react','react-dom','scheduler','lucide-react','ws','marked','dompurify','highlight.js','xlsx']) {
+    const base = 'node_modules/'+dep
+    const name = (await fs.readdir(base)).find(file=>/^license/i.test(file))
+    licenses.push(dep+'\n'+await fs.readFile(path.join(base,name),'utf8'))
+  }
+  await fs.writeFile(dir+'/THIRD_PARTY.txt',licenses.join('\n\n'))
+  await fs.copyFile('README.md',dir+'/README.md')
+  await fs.copyFile('LICENSE',dir+'/LICENSE-TeleBit24.txt')
+  await createPackage(stage,dir+'/resources/app.asar')
+  console.log(exe)
+}

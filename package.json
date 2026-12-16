@@ -1,0 +1,35 @@
+{
+  "name": "telebit24-desktop",
+  "productName": "TeleBit24",
+  "version": "1.7.0",
+  "description": "Чаты и задачи Битрикс24 для Windows",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:sava5621/TeleBit24",
+  "main": "app/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test test/*.test.mjs",
+    "dist": "node scripts/build.mjs --dist",
+    "setup": "node scripts/installer.mjs",
+    "audit:source": "node scripts/public-check.mjs"
+  },
+  "devDependencies": {
+    "@electron/asar": "4.3.4",
+    "@resvg/resvg-js": "2.6.2",
+    "dompurify": "3.5.1",
+    "electron": "45.7.0",
+    "esbuild": "0.28.2",
+    "highlight.js": "11.11.1",
+    "lucide-react": "1.92.0",
+    "marked": "18.4.2",
+    "playwright-core": "1.66.0",
+    "rcedit": "5.0.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sherpa-onnx-node": "2.0.4",
+    "ws": "8.23.2",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

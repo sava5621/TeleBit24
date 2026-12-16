@@ -1,0 +1,96 @@
+/* Keep the same discussion and composer mounted in both arrangements. */
+@media(min-width:1000px){
+  aside.task-list{flex-basis:clamp(280px,26vw,368px)}
+}
+.task-workspace{container:task / inline-size}
+.task-layout,.task-info,.task-thread{display:flex;flex-direction:column;min-width:0;min-height:0}
+.task-layout{flex:1;overflow:clip}
+.task-info{flex:1;--inset:clamp(18px,4cqw,38px)}
+.task-info .card-header{padding:0 12px 0 var(--inset);gap:4px}
+.card-header>.muted{font-size:14px}
+.task-info .task-detail{padding:23px var(--inset) 0}
+.task-info .task-detail h1{font-size:clamp(22px,3.8cqw,27px);line-height:1.26}
+.task-info .task-state{gap:7px 16px;margin-bottom:15px}
+.task-info .description{font-size:15px;line-height:1.5}
+.task-info .task-files{scroll-margin-top:10px}
+.task-info .task-detail dl{grid-template-columns:minmax(124px,32%) minmax(0,1fr);gap:12px;padding:19px 0;margin-top:18px}
+.task-info .task-detail dt{font-size:13px;gap:7px}
+.task-info .task-detail dd{font-size:14px}
+.task-info .task-detail dt svg{width:17px}
+.task-info .task-actions{padding:11px var(--inset)}
+.task-info .file-row{padding:6px 5px 6px 0;gap:10px}
+.task-info .file-type{width:34px;height:38px;border-radius:8px}
+.task-info .file-info{gap:1px}
+.task-info .task-section{margin-top:17px;padding-top:15px}
+.task-info .task-section h3{margin-bottom:8px}
+.task-info .file-info small{font-size:12px}
+.task-list .task-filters{display:grid;grid-template-columns:1.04fr .63fr 1.33fr .93fr;justify-content:normal;padding:0 6px;gap:2px}
+.task-filters button{display:flex;flex-direction:column;align-items:center;gap:4px;line-height:16px;padding:2px 0 10px;font-size:12px}
+.filter-count{min-width:23px;height:23px;padding:0 5px;border-radius:20px;display:grid;place-items:center;
+  background:var(--control);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.task-filters .chosen .filter-count{background:light-dark(#237ab6,#62baf3);color:light-dark(white,#0e273e)}
+.task-filters .chosen:after{inset-inline:6px}
+.card-header button.muted:hover{color:var(--blue)}
+.task-thread{container:discussion / inline-size;min-height:0;border-top:1px solid var(--stroke)}
+.with-chat{display:grid;grid-template-rows:repeat(2,minmax(0,1fr));grid-template-columns:minmax(0,1fr)}
+.task-thread .thread-head{gap:1px;padding:0 9px 0 14px}
+.task-thread .dialog-info{gap:6px}
+.task-thread .thread-head .round{width:33px;height:33px}
+.task-thread .heading small{font-size:13px}
+.task-thread .thread-head .heading{gap:2px}
+.task-thread .history{min-width:0}
+.task-thread .messages{padding:12px 15px 17px}
+.task-thread .pin-strip{padding:8px 14px}
+.task-thread .composer-line{gap:3px;padding-inline:9px}
+.task-thread .composer textarea{font-size:15px;padding-inline:3px}
+.task-thread .reply-bar{padding-inline:12px}
+.task-thread .emojis{z-index:2}
+@container task (width < 744px){
+  .with-chat .task-info{display:grid;grid-template-rows:46px minmax(0,1fr);grid-template-columns:minmax(0,1fr) auto}
+  .with-chat .card-header{height:auto;grid-area:1/1;padding-right:6px}
+  .with-chat .card-header .round{height:30px;width:30px}
+  .with-chat .task-actions{grid-area:1/2;border-top:none;border-bottom:1px solid var(--divider);padding:0 12px 0 0}
+  .with-chat .task-actions button.primary{font-size:13px;border-radius:7px;gap:5px;padding:6px 11px}
+  .with-chat .task-actions svg{height:16px;width:16px}
+  .with-chat .task-detail{grid-area:2/1/3/3;height:100%;margin:0 auto;padding-block:12px 4px;overscroll-behavior:contain}
+  .with-chat .task-detail h1{font-size:19px;margin-bottom:6px}
+  .with-chat .task-state{margin-bottom:8px;font-size:13px}
+  .with-chat .description{line-height:1.4}
+  .with-chat .task-section{margin-top:12px;padding-top:10px}
+  .task-thread .thread-head{height:45px}
+  .task-thread .thread-head .heading{gap:0}
+  .task-thread .thread-head small{font-size:12px}
+  .task-thread .pin-strip{padding:5px 13px;gap:7px}
+  .task-thread .pin-strip .heading{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+  .task-thread .pin-strip .heading strong{margin-right:8px;font-size:0}
+  .task-thread .pin-strip .heading strong:before{content:'Закреплено';font-size:12px}
+  .task-thread .pin-strip>svg{width:16px;height:16px}
+  .task-thread .composer-line{min-height:46px;padding-block:4px}
+  .task-thread .composer textarea{max-height:clamp(38px,11vh,106px)}
+  .task-thread .reply-bar{padding-block:3px}
+  .task-thread .emojis{max-height:32vh;overflow-y:auto}
+  .task-thread .messages{padding-block:7px 10px}
+  .task-thread .history{overscroll-behavior:contain}
+}
+@container task (min-width:744px){
+  .with-chat{grid-template-columns:clamp(350px,48%,635px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .with-chat .task-info{--inset:clamp(19px,2.55cqw,34px)}
+  .with-chat .task-detail h1{font-size:clamp(22px,2.55cqw,26px)}
+  .with-chat .task-files{scroll-margin-top:8px}
+  .task-thread{border-top:0;border-left:1px solid var(--divider)}
+}
+@container discussion (max-width:535px){
+  .task-thread .bubble-tools{flex-direction:column;gap:2px}
+  .task-thread .respond{width:26px;height:26px}
+  .task-thread .bubble-row{gap:6px}
+  .task-thread .bubble{max-width:calc(100% - 77px);font-size:15px}
+  .task-thread .mine .bubble{max-width:calc(100% - 38px)}
+  .task-thread .voice-player{gap:6px}
+  .task-thread .voice-title strong{font-size:13px}
+  .task-thread .transcript-btn{font-size:12px}
+}
+@container discussion (max-width:420px){
+  .task-thread .dialog-info>svg{display:none}
+  .task-thread .messages{padding-inline:11px}
+  .task-thread .thread-head{padding-inline:7px}
+}
