@@ -16,6 +16,16 @@ try{
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   const shot=name=>page.screenshot({path:path.join(dir,name+'.png')})
   assert.equal(await page.locator('h1').innerText(),'TeleBit24')
+  assert.deepEqual(await page.evaluate(async()=>{
+    const sizes=[]
+    for(const src of ['telebit24.png','mark.png']){
+      const img=new Image()
+      img.src=src
+      await img.decode()
+      sizes.push([img.naturalWidth,img.naturalHeight])
+    }
+    return sizes
+  }),[[2172,724],[256,256]])
   await page.locator('.login-version').click()
   const toggle=page.getByRole('switch')
   await toggle.click()

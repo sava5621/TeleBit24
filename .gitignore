@@ -28,7 +28,12 @@
 !/ui/*.mjs
 !/ui/*.css
 !/ui/index.html
-!/ui/mark.svg
+!/ui/telebit24.png
+!/docs/
+/docs/*
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/*.png
 /scripts/*
 !/scripts/*.ps1
 !/scripts/*.cjs

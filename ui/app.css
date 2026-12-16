@@ -66,8 +66,11 @@ small{font-size:13px;color:var(--muted)}
 .theme-switch:after{content:"";position:absolute;inset:3px auto auto 3px;width:14px;height:14px;background:white;border-radius:50%;transition:transform .2s var(--ease)}
 [aria-checked=true] .theme-switch{background:#339be0}
 [aria-checked=true] .theme-switch:after{transform:translateX(16px)}
-.mark{width:102px;height:102px;align-self:center;filter:drop-shadow(0 5px 9px #0e95df29)}
-.login h1{font-size:32px;line-height:40px;text-align:center;letter-spacing:-.7px;margin:14px 0 3px}
+.brand{width:282px;aspect-ratio:3;align-self:center;margin:10px 0 6px;font-size:0;background:url(telebit24.png) center/contain no-repeat}
+@media(prefers-color-scheme:dark){
+  /* Use the original letter shapes as a mask. The symbol keeps its original colours. */
+  .brand:after{content:"";display:block;width:100%;height:100%;mask:url(telebit24.png) center/contain no-repeat;background:linear-gradient(to right,transparent 26.65%,#eef6ff 26.65% 78.6%,#54baff 78.6%)}
+}
 .login p,.pending span{text-align:center;color:light-dark(#657582,var(--muted));font-size:16px}
 .login label{font-size:14px;font-weight:600;margin:32px 0 8px}
 .host,.task-form input:not([type=checkbox]),.task-form textarea,.choose{border:1px solid var(--stroke);border-radius:9px;background:var(--field)}
@@ -233,7 +236,7 @@ dl{display:grid;grid-template-columns: minmax(140px,30%) 1fr;gap:16px;padding:24
 }
 @media(max-height:640px){
   .login{padding-block:26px 15px}
-  .mark{width:78px;height:78px}
+  .brand{width:234px}
   .login label{margin-top:20px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

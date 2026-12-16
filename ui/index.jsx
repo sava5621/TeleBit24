@@ -28,8 +28,7 @@ function Login({host,setHost,busy,error,connect,enter,warn}) {
   return <main className="welcome paper">
     <form className="login" onSubmit={e=>{e.preventDefault();connect(host)}}>
       <ThemeToggle compact onError={warn}/>
-      <img className="mark" alt="" src="mark.svg"/>
-      <h1>TeleBit24</h1>
+      <h1 className="brand">TeleBit24</h1>
       <p>Чаты и задачи Битрикс24</p>
       {busy?<div className="pending">
         <LoaderCircle size={30} className="spin"/>
@@ -54,7 +53,7 @@ function UpdatePanel({state,close}){
   const busy=phase==='checking'||phase==='downloading'
   return <Modal title="Обновления TeleBit24" close={close} className="updates-panel">
     <div className="updates-body">
-      <img width="58" height="58" src="mark.svg" alt=""/>
+      <img width="64" height="64" src="mark.png" alt=""/>
       <strong>TeleBit24 {current}</strong>
       <p role="status">{phase==='latest'?'Установлена последняя версия':phase==='checking'?'Проверяем GitHub Releases…':
         phase==='downloading'?'Загрузка · '+progress+'%':phase==='available'?'Доступна версия '+version+' · '+Math.ceil(size/1048576)+' МБ':'Обновления из GitHub Releases'}</p>
