@@ -293,7 +293,7 @@ async function action(name,p) {
     case 'link':
       if (!isHTTPS(p.url)) throw Error('Разрешены только ссылки HTTPS')
       return shell.openExternal(p.url)
-    case 'linkPreview': return require('./links.cjs').preview(p.url)
+    case 'linkPreview': return require('./links.cjs').preview(p.url,{portalHost:prefs.host||''})
     case 'preview':
     case 'download': {
       if (!portal) throw Error('Войдите на портал')

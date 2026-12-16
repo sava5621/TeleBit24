@@ -2,6 +2,7 @@ const https=require('node:https')
 const dns=require('node:dns/promises')
 const ip=require('ipaddr.js')
 const {Parser}=require('htmlparser2')
+const {useOpenUnfurl}=require('./link-policy.cjs')
 
 function address(value){
   const u=new URL(value)
@@ -24,11 +25,13 @@ function resolveTarget(ips){
     ip.parse(v6.address).match(ip.parse('2001:2::'),48))return v4
   throw Error('Недоступный адрес')
 }
-async function resource(value,image,signal,hops=0){
+async function target(value,lookup=dns.lookup){
   const u=address(value)
+  const ips=await lookup(u.hostname,{all:true,order:'ipv4first'})
+  return {u,chosen:resolveTarget(ips)}
+}
+async function resource({u,chosen},image,signal,hops=0){
   if(hops>3)throw Error('Слишком много перенаправлений')
-  const ips=await dns.lookup(u.hostname,{all:true,order:'ipv4first'})
-  const chosen=resolveTarget(ips)
   // Pin the validated address for this request, including each redirect. Never pass portal headers.
   const response=await new Promise((ok,no)=>{
     https.get(u,{agent:false,signal,family:chosen.family,autoSelectFamily:false,rejectUnauthorized:true,
@@ -38,7 +41,7 @@ async function resource(value,image,signal,hops=0){
   const {statusCode:status,headers}=response
   if([301,302,303,307,308].includes(status)&&headers.location){
     response.destroy()
-    return resource(new URL(headers.location,u),image,signal,hops+1)
+    return resource(await target(new URL(headers.location,u)),image,signal,hops+1)
   }
   const type=headers['content-type']?.split(';')[0].trim().toLowerCase()
   if(status!==200||(image?!['image/png','image/jpeg','image/webp'].includes(type):type!=='text/html')){
@@ -56,6 +59,9 @@ async function resource(value,image,signal,hops=0){
   }
   return {url:u.href,type,body:Buffer.concat(chunks)}
 }
+function clean(s,n){
+  return typeof s==='string'?s.replace(/\s+/g,' ').trim().slice(0,n):''
+}
 function metadata(html,url){
   const tags=Object.create(null)
   let inTitle=false,title=''
@@ -72,23 +78,54 @@ function metadata(html,url){
     onclosetag(name){if(name==='title')inTitle=false}
   })
   parser.end(html)
-  const clean=(s,n)=>String(s||'').replace(/\s+/g,' ').trim().slice(0,n)
   let image=''
   const src=tags['og:image:secure_url']||tags['og:image']||tags['twitter:image']
   if(src)try{image=address(new URL(src,url)).href}catch{}
   return {title:clean(tags['og:title']||tags['twitter:title']||title,160),description:clean(tags['og:description']||tags.description||tags['twitter:description'],340),image}
 }
-async function preview(value){
-  const signal=AbortSignal.timeout(10000)
+async function openUnfurl(url,get){
+  const endpoint=new URL('https://openunfurl.vercel.app/api/unfurl')
+  endpoint.searchParams.set('url',url.href)
+  const res=await get(endpoint,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000),
+    headers:{Accept:'application/json','User-Agent':'TeleBit24-LinkPreview'}})
+  const limit=64*1024
+  if(!res.ok||!/^application\/json\b/i.test(res.headers.get('content-type')||'')||Number(res.headers.get('content-length'))>limit){
+    await res.body?.cancel()
+    return null
+  }
+  const parts=[]
+  let bytes=0
+  for await(const part of res.body){
+    bytes+=part.byteLength
+    if(bytes>limit)return null
+    parts.push(part)
+  }
+  const data=JSON.parse(Buffer.concat(parts).toString('utf8'))
+  if(!data||data.error||data.success===false)return null
+  const title=clean(data.title,160),description=clean(data.description,340)
+  if(!title&&!description)return null
+  return {title,description,image:typeof data.image==='string'?data.image:''}
+}
+async function preview(value,{portalHost='',get=fetch,lookup=dns.lookup,read=resource}={}){
   try{
-    const {url,body}=await resource(value,false,signal)
-    const {image,...result}=metadata(body.toString('utf8'),url)
+    const page=await target(value,lookup)
+    let card
+    if(useOpenUnfurl(page.u,portalHost)){
+      try{card=await openUnfurl(page.u,get)}catch{ /* Direct preview below has an independent timeout. */ }
+    }
+    const signal=AbortSignal.timeout(10000)
+    const source=card?'openunfurl':'direct'
+    if(!card){
+      const {url,body}=await read(page,false,signal)
+      card=metadata(body.toString('utf8'),url)
+    }
+    const {image,...result}=card
     if(!result.title&&!result.description)throw Error('Нет описания')
     if(image)try{
-      const data=await resource(image,true,signal)
+      const data=await read(await target(image,lookup),true,signal)
       result.image='data:'+data.type+';base64,'+data.body.toString('base64')
     }catch{}
-    return result
+    return {...result,source}
   }catch{throw Error('Сайт не предоставил предпросмотр')}
 }
 module.exports={preview,address,publicIP,resolveTarget,metadata}

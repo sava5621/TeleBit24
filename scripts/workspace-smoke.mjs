@@ -51,13 +51,36 @@ try{
   await p.keyboard.press('Escape')
   await input.press('Enter')
   await p.locator('.bubble .glyph').last().waitFor()
+  await app.evaluate(()=>{
+    const original=globalThis.fetch
+    globalThis.unfurlCalls=[]
+    globalThis.fetch=(input,init)=>{
+      const url=new URL(input.url||input)
+      if(url.hostname==='openunfurl.vercel.app'){
+        const page=url.searchParams.get('url')
+        globalThis.unfurlCalls.push(page)
+        if(page==='https://example.org/')return Promise.resolve(new Response(null,{status:429}))
+      }
+      return original(input,init)
+    }
+  })
+  await input.fill('https://example.org/?token=demo')
+  await p.locator('.composer .link-card').getByText('Загрузить предпросмотр').waitFor()
   await input.fill('https://example.com/')
-  await p.locator('.composer .link-card').waitFor()
+  await p.locator('.composer .link-card').getByText('Предпросмотр через OpenUnfurl').waitFor()
   await input.press('Enter')
   await p.locator('.bubble .link-card').waitFor()
+  assert.deepEqual(await app.evaluate(()=>globalThis.unfurlCalls),[])
   if(process.env.TELEBIT24_CHECK_PUBLIC_LINK){
     await p.locator('.bubble .link-card').click()
-    await p.locator('.bubble .link-card').getByText('Example Domain').waitFor({timeout:15000})
+    await p.locator('.bubble .link-card[data-source=openunfurl]').getByText('Example Domain').waitFor({timeout:18000})
+    await input.fill('https://example.com/')
+    await p.locator('.composer .link-card[data-source=openunfurl]').waitFor()
+    await input.fill('https://example.org/')
+    await p.locator('.composer .link-card').getByText('Предпросмотр через OpenUnfurl').click()
+    await p.locator('.composer .link-card[data-source=direct]').getByText('Example Domain').waitFor({timeout:18000})
+    assert.deepEqual(await app.evaluate(()=>globalThis.unfurlCalls),['https://example.com/','https://example.org/'])
+    await input.fill('')
   }
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="1600" height="1200" fill="#4895af"/><circle cx="850" cy="550" r="220" fill="#f3c385"/><path d="M0 1040L800 690L1600 1100V1200H0Z" fill="#26465e"/></svg>'
   await p.locator('input[type=file]').setInputFiles({name:'Каталог.png',mimeType:'image/png',buffer:new Resvg(svg).render().asPng()})
