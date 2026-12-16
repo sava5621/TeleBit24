@@ -98,6 +98,74 @@ function getIdentity() {
   } catch { /* An older portal can still issue configuration via pull.config.get. */ }
   return {user,csrf,config}
 }
+function checkIdentity(read){
+  const identity=read()
+  const signedOut=String(window.BX?.message?.('USER_ID'))==='0'||
+    !!document.querySelector('input[type="password"], form[name="form_auth"], [name="AUTH_FORM"]')
+  return {identity,signedOut}
+}
+// Use the original login partition. Never expose session data to the chat UI.
+function restoreIdentity(origin,signal){
+  return new Promise((resolve,reject)=>{
+    signal.throwIfAborted()
+    const w=new BrowserWindow({show:false,skipTaskbar:true,focusable:false,paintWhenInitiallyHidden:false,
+      webPreferences:{...secure,session:partition,disableDialogs:true}})
+    const wc=w.webContents
+    let done=false,settle
+    const passport='https://auth2.bitrix24.net'
+    const allowed=url=>isHTTPS(url)&&[origin,passport].includes(originOf(url))
+    function finish(value){
+      if(done)return
+      done=true
+      clearTimeout(timer)
+      clearTimeout(settle)
+      signal.removeEventListener('abort',cancel)
+      if(!w.isDestroyed())w.destroy()
+      if(value===undefined)reject(Error('Портал временно недоступен'))
+      else resolve(value)
+    }
+    const cancel=()=>finish()
+    const timer=setTimeout(cancel,20000)
+    signal.addEventListener('abort',cancel,{once:true})
+    wc.setWindowOpenHandler(()=>({action:'deny'}))
+    const guard=event=>{
+      if(!event.isMainFrame||allowed(event.url))return
+      event.preventDefault()
+      if(isHTTPS(event.url))finish(null)
+      else cancel()
+    }
+    wc.on('will-navigate',guard)
+    wc.on('will-redirect',guard)
+    wc.on('did-start-navigation',event=>{if(event.isMainFrame)clearTimeout(settle)})
+    wc.on('did-navigate',(_e,url,status)=>{
+      if(status>=500||status===429||!allowed(url))cancel()
+      else if(status===401)finish(null)
+    })
+    wc.on('render-process-gone',cancel)
+    w.on('closed',cancel)
+    async function inspect(loaded){
+      if(done)return
+      // Passport may return automatically. Never inspect a page outside the selected portal.
+      if(originOf(wc.getURL())!==origin){
+        if(loaded&&originOf(wc.getURL())===passport)settle=setTimeout(()=>finish(null),4000)
+        return
+      }
+      const read='('+checkIdentity.toString()+')('+getIdentity.toString()+')'
+      const result=await wc.executeJavaScript(read).catch(()=>null)
+      if(done||originOf(wc.getURL())!==origin)return
+      if(result?.identity)finish(result.identity)
+      else if(loaded){
+        // A landing page can redirect after load when a saved login is available.
+        settle=setTimeout(()=>result?.signedOut?finish(null):cancel(),1500)
+      }
+    }
+    wc.on('dom-ready',()=>inspect(false))
+    wc.on('did-finish-load',()=>inspect(true))
+    wc.loadURL(origin+'/',{extraHeaders:'Cache-Control: no-cache\r\n'}).catch(error=>{
+      if(error.code!=='ERR_ABORTED'&&error.errno!==-3)cancel()
+    })
+  })
+}
 function login(input,restore=false) {
   const origin = portalOrigin(input)
   if (auth) {auth.show(); return}
@@ -136,7 +204,7 @@ function login(input,restore=false) {
     if (auth!==w || originOf(wc.getURL())!==origin) return
     if (!identity) { reveal(); return }
     try {
-      const current = new Portal({origin,session:partition,identity,send:event=>{
+      const current = new Portal({origin,session:partition,identity,restore:signal=>restoreIdentity(origin,signal),send:event=>{
         if (portal===current) publish(event)
       }})
       portal = current
@@ -212,7 +280,7 @@ async function action(name,p) {
     case 'preference': setNotify(p.value); return
     case 'bell': return notify(p)
     case 'badge': badge=Number(p.count); setTray(); return
-    case 'reconnect': portal?.pull.retry(true,0); return
+    case 'reconnect': portal?.reconnect(); return
     case 'localSpeech': return localSpeech(p.samples)
     case 'copyCode':
       if(typeof p.text!=='string'||p.text.length>200000)throw Error('Не удалось скопировать код')
@@ -298,7 +366,7 @@ function createMain() {
     tray.on('click',show)
     setTray()
   } catch {tray=null}
-  powerMonitor.on('resume',()=>portal?.pull.retry(false,250))
+  powerMonitor.on('resume',()=>portal?.reconnect(250))
   main.loadFile(path.join(root,'index.html'))
   updates.start()
 }

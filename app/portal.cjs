@@ -24,13 +24,37 @@ function dialog(id) {
   return String(id)
 }
 const failure = (message,code)=>Object.assign(Error(message),{code})
+const loginRequired=()=>failure('Войдите на портал ещё раз','AUTH')
+const unavailable=()=>failure('Нет ответа от портала. Проверьте соединение.','NETWORK')
+const authErrors=new Set([
+  'NO_AUTH','NO_AUTH_FOUND','NOT_AUTHORIZED','UNAUTHORIZED','AUTHORIZATION_REQUIRED','AUTHORIZATION_ERROR',
+  'WRONG_AUTH','WRONG_AUTH_TYPE','INVALID_CREDENTIALS','TOKEN_EXPIRED','EXPIRED_TOKEN','INVALID_TOKEN',
+  'SESSION','SESSION_EXPIRED','SESSION_INVALID','SESSION_ERROR','EXPIRED_SESSION','INVALID_SESSION','BAD_SESSION',
+  'MAIN_SESSION','MAIN_INVALID_SESSION','MAIN_SESSION_EXPIRED','INVALID_SESSID','BAD_SESSID','EXPIRED_SESSID',
+  'INVALID_CSRF','INVALID_CSRF_TOKEN','BAD_CSRF','CSRF_INVALID','CSRF_EXPIRED','CSRF_TOKEN_INVALID','CSRF_TOKEN_EXPIRED'
+])
+const needsLogin=code=>authErrors.has(String(code).toUpperCase().replace(/^ERROR_/,''))
+const reads=new Set(['pull.config.get','user.current','im.recent.list','im.dialog.get',
+  'im.v2.Chat.Message.list','im.v2.Chat.Message.tail','im.dialog.messages.get','im.dialog.users.list',
+  'im.notify.get','im.v2.Chat.Pin.tail','im.dialog.messages.search','user.search','sonet_group.get',
+  'tasks.task.list','tasks.task.get','task.checklistitem.getlist','disk.attachedObject.get','disk.file.get'])
+function readOnly(method,data){
+  if(method!=='batch')return reads.has(method)
+  const commands=Object.values(data.cmd||{})
+  return commands.length>0&&commands.every(cmd=>reads.has(String(cmd).split('?')[0]))
+}
 
 class Portal {
-  constructor({origin,session,identity,send}) {
+  constructor({origin,session,identity,send,restore}) {
     this.origin = origin
     this.session = session
     this.user = {...identity.user,id:num(identity.user.id)}
     this.csrf = identity.csrf
+    this.restore = restore
+    this.lifetime = new AbortController()
+    this.generation = 0
+    this.rejected = new Map()
+    this.lastAccess = Date.now()
     this.send = send
     this.pending = new Map()
     this.webMethods = new Set()
@@ -40,27 +64,119 @@ class Portal {
   }
   close() {
     this.closed = true
+    this.lifetime.abort()
     this.pull.stop()
     this.taskDownloads.clear()
     this.csrf = null
   }
-  async request(method, data={},web=this.webMethods.has(method)) {
+  active(){
     if (this.closed) throw Error('Сеанс завершён')
+    if (this.expired) throw loginRequired()
+  }
+  expire(){
+    this.active()
+    this.expired=true
+    this.csrf=null
+    this.pull.stop()
+    this.send({type:'expired'})
+    throw loginRequired()
+  }
+  reconnect(delay=0){
+    if(!this.closed&&!this.expired)this.pull.retry(true,delay)
+  }
+  async refresh(){
+    if(!this.restore)return this.expire()
+    let identity
+    try {identity=await this.restore(this.lifetime.signal)}
+    catch {this.active();throw unavailable()}
+    this.active()
+    if(!identity?.csrf||Number(identity.user?.id)!==this.user.id)return this.expire()
+    // Validate the same account before releasing queued requests, including writes.
+    try{
+      const profile=await this.exchange('user.current',{},false,identity)
+      this.active()
+      if(!profile?.ID)throw unavailable()
+      this.generation++
+      this.csrf=identity.csrf
+      this.lastAccess=Date.now()
+      return profile
+    }catch(error){
+      if(error.code==='REAUTH')return this.expire()
+      if(error.code==='HTML')throw unavailable()
+      throw error
+    }
+  }
+  async request(method, data={},web=this.webMethods.has(method)) {
+    this.active()
+    const safe=readOnly(method,data)
+    if(this.refreshing)await this.refreshing
+    // No periodic HTTP pings. After a long idle period, check before the first write.
+    if(!safe&&this.restore&&Date.now()-this.lastAccess>=15*60*1000){
+      this.checking??=this.request('user.current').then(user=>{
+        if(!user?.ID)throw unavailable()
+      }).finally(()=>{this.checking=null})
+      await this.checking
+    }
+    this.active()
+    const generation=this.generation
+    try{return await this.exchange(method,data,web)}
+    catch(error){
+      if(!['REAUTH','HTML'].includes(error.code))throw error
+      this.active()
+      if(!this.refreshing&&this.generation===generation){
+        // A single unsupported endpoint must not continually reload a valid session.
+        if(Date.now()-(this.rejected.get(method)||0)<15000)throw failure('Портал отклонил этот запрос. Повторите позже.','METHOD_ERROR')
+        this.refreshing=this.refresh().finally(()=>{this.refreshing=null})
+      }
+      const profile=await this.refreshing
+      this.active()
+      if(!safe)throw failure('Соединение восстановлено. Проверьте результат перед повтором действия.','NOT_REPLAYED')
+      if(method==='user.current'&&profile)return profile
+      try{return await this.exchange(method,data,web)}
+      catch(retry){
+        if(retry.code==='HTML')throw unavailable()
+        if(retry.code==='REAUTH'){
+          this.rejected.set(method,Date.now())
+          throw failure('Портал отклонил этот запрос. Повторите позже.','METHOD_ERROR')
+        }
+        throw retry
+      }
+    }
+  }
+  async exchange(method,data,web,candidate) {
+    this.active()
+    const generation=this.generation
+    const csrf=candidate?.csrf||this.csrf
     const form = encode(data)
-    form.set('sessid',this.csrf)
+    form.set('sessid',csrf)
     const route=web?'/bitrix/services/main/ajax.php?action='+encodeURIComponent(method):'/rest/'+method+'.json'
     const result = await this.session.fetch(this.origin+route,{
-      method:'POST', credentials:'include', redirect:'error',
+      method:'POST', credentials:'include', redirect:'manual',
       headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','X-Requested-With':'XMLHttpRequest',
-        ...(web&&this.csrf?{'X-Bitrix-Csrf-Token':this.csrf}:{})},
-      body:form.toString(),signal:AbortSignal.timeout(method==='im.v2.File.upload'?120000:25000)
-    }).catch(()=>{throw failure('Нет ответа от портала. Проверьте соединение.','NETWORK')})
-    const payload = await result.json().catch(()=>({error:result.status===401 || result.headers.get('content-type')?.includes('text/html')?'NO_AUTH_FOUND':'FORMAT'}))
-    if (this.closed) throw Error('Сеанс завершён')
-    if (payload.sessid) this.csrf = payload.sessid
+        ...(web&&csrf?{'X-Bitrix-Csrf-Token':csrf}:{})},
+      body:form.toString(),signal:AbortSignal.any([this.lifetime.signal,AbortSignal.timeout(method==='im.v2.File.upload'?120000:25000)])
+    }).catch(()=>{throw unavailable()})
+    this.active()
+    if(result.status>=500||result.status===408||result.status===429){
+      await result.body?.cancel().catch(()=>{})
+      throw unavailable()
+    }
+    const payload = await result.json().catch(()=>null)
+    this.active()
+    if(result.status===401)throw failure('Требуется проверка входа','REAUTH')
+    if(!payload||typeof payload!=='object'){
+      if(result.status===403)throw failure('Нет доступа к этой записи на портале','ACCESS_DENIED')
+      if(result.type==='opaqueredirect'||(result.status>=300&&result.status<400)||result.headers.get('content-type')?.includes('text/html'))
+        throw failure('Портал вернул страницу вместо данных','HTML')
+      throw failure('Некорректный ответ портала','FORMAT')
+    }
     if(web&&payload.status==='error') {
       payload.error=payload.errors?.[0]?.code||'METHOD_ERROR'
       payload.error_description=payload.errors?.[0]?.message
+    }
+    if(method==='batch'&&!Object.keys(payload.result?.result||{}).length){
+      const failures=Object.values(payload.result?.result_error||{})
+      if(failures.length&&failures.every(row=>needsLogin(row?.error)))throw failure('Требуется проверка входа','REAUTH')
     }
     // Some portals expose IM controllers only as the web client's named actions.
     // Fall back only if the server explicitly reports an unknown read method.
@@ -71,11 +187,7 @@ class Portal {
     }
     if (payload.error || !result.ok) {
       const code = String(payload.error || result.status)
-      if (/NO_AUTH|AUTHORIZ|SESSION|WRONG_AUTH|INVALID_CREDENTIALS|TOKEN_EXPIRED|INVALID_TOKEN/i.test(code) || result.status===401) {
-        this.pull.stop()
-        this.send({type:'expired'})
-        throw failure('Войдите на портал ещё раз','AUTH')
-      }
+      if (needsLogin(code)) throw failure('Требуется проверка входа','REAUTH')
       if (/QUERY_LIMIT|OVERLOAD/.test(code)) throw Error('Портал временно ограничил запросы. Повторите позже.')
       if (/ACCESS|DENIED|FORBIDDEN/.test(code)) throw Error('Нет доступа к этой записи на портале')
       const reason=method==='im.v2.Disk.File.transcribe'&&({
@@ -87,7 +199,17 @@ class Portal {
       })[code]
       throw failure(String(reason || payload.error_description || 'Портал не выполнил запрос ('+code+')').slice(0,200),code)
     }
-    return web?payload.data:payload.result
+    const value=web?payload.data:payload.result
+    if(method==='user.current'&&value?.ID&&Number(value.ID)!==this.user.id)return this.expire()
+    if(candidate&&typeof payload.sessid==='string'&&payload.sessid)candidate.csrf=payload.sessid
+    if(!candidate&&!this.refreshing&&generation===this.generation){
+      if(typeof payload.sessid==='string'&&payload.sessid&&payload.sessid!==this.csrf){
+        this.csrf=payload.sessid
+        this.generation++
+      }
+      this.lastAccess=Date.now()
+    }
+    return value
   }
   async taskList(pages) {
     const cmd = {}
