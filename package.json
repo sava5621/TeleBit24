@@ -1,7 +1,7 @@
 {
   "name": "telebit24-desktop",
   "productName": "TeleBit24",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "description": "Чаты и задачи Битрикс24 для Windows",
   "private": true,
   "license": "MIT",

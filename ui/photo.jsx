@@ -1,7 +1,48 @@
 import {useEffect,useRef,useState} from 'react'
-import {Scan,ZoomIn,ZoomOut} from 'lucide-react'
+import {Check,Copy,LoaderCircle,Scan,ZoomIn,ZoomOut} from 'lucide-react'
 import {IconButton} from './common'
 import {bounded,magnify} from './photo.mjs'
+
+// Normalize all browser-supported formats to a lossless still image for the system clipboard.
+async function copyPhoto(blob){
+  const bitmap=await createImageBitmap(blob)
+  let canvas
+  try{
+    if(bitmap.width*bitmap.height>64_000_000)throw Error('Слишком большое изображение')
+    canvas=new OffscreenCanvas(bitmap.width,bitmap.height)
+    canvas.getContext('2d').drawImage(bitmap,0,0)
+  }finally{bitmap.close()}
+  const png=await canvas.convertToBlob({type:'image/png'})
+  if(png.size>96*1024*1024)throw Error('Слишком большое изображение')
+  await window.telebit24.call('copyImage',{bytes:new Uint8Array(await png.arrayBuffer())})
+}
+export function CopyPhotoButton({original,compact=false,disabled=false,onError}){
+  const [status,set]=useState('')
+  useEffect(()=>{
+    if(!status||status==='busy')return
+    const timer=setTimeout(()=>set(''),status==='done'?1700:3500)
+    return ()=>clearTimeout(timer)
+  },[status])
+  const busy=status==='busy',done=status==='done'
+  const message=done?'Изображение скопировано':status==='error'?'Не удалось скопировать изображение':''
+  async function copy(){
+    set('busy')
+    try{
+      await copyPhoto(await original())
+      set('done')
+    }catch{
+      set('error')
+      onError?.('Не удалось скопировать изображение')
+    }
+  }
+  return <>
+    <IconButton label="Скопировать изображение" title={message||'Скопировать изображение'}
+      icon={busy?LoaderCircle:done?Check:Copy} size={compact?17:22}
+      className={'copy-photo'+(compact?' save-media':'')+(busy?' copying':'')+(done?' copied':'')}
+      disabled={disabled||busy} aria-busy={busy} onClick={copy}/>
+    {!compact&&<span className="photo-copy-notice" role="status">{message}</span>}
+  </>
+}
 
 const fit={scale:1,x:0,y:0}
 export function PhotoViewport({url,name,fail}){

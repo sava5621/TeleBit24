@@ -7,7 +7,7 @@ function useOpenUnfurl(url,portalHost=''){
   if(/(^|\.)(bitrix24|bitrix24public|1c-bitrix|bitrix|b24|b24disk)\./i.test(host))return false
   let path
   try{path=decodeURIComponent(url.pathname)}catch{return false}
-  if(/\/(?:auth|oauth2?|login|invite|joinchat|share|reset[-_]?password|confirm|webhook|rest)(?:\/|$)/i.test(path))return false
+  if(/\/(?:auth|oauth2?|login|logout|invite|joinchat|share|reset[-_]?password|confirm|webhook|rest|unsubscribe|delete|activate)(?:\/|$)/i.test(path))return false
   if(host==='t.me'&&path.startsWith('/+'))return false
   if(/\/[A-Za-z0-9_-]{32,}(?:\/|$)/.test(path))return false
   for(const [key,value] of url.searchParams){

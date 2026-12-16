@@ -51,7 +51,7 @@ try {
  const toggle=page.getByRole('switch',{name:'Тёмная тема'})
  await toggle.click()
  await expectTheme(true)
- await page.locator('[role="switch"][aria-checked="true"]').waitFor()
+ assert.equal(await toggle.getAttribute('aria-checked'),'true')
  await capture('menu-dark')
  await click('Закрыть')
  assert.equal(await page.locator('textarea').inputValue(),'До смены темы')

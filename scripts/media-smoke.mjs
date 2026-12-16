@@ -17,7 +17,9 @@ page.setDefaultTimeout(7500)
 const click=name=>page.getByRole('button',{name,exact:true}).click()
 const shot=async key=>page.screenshot({path:path.join(dir,key+'.png')})
 try {
- await app.evaluate(({session})=>{
+ await app.evaluate(({session,clipboard,nativeImage})=>{
+   clipboard.writeImage=image=>{globalThis.imageWidth=image.getSize().width}
+   globalThis.photoLoads=0
    const ses=session.fromPartition('persist:telebit24-bitrix')
    globalThis.actions=[]
    globalThis.clip=null
@@ -29,12 +31,18 @@ try {
      {id:202,author_id:18,text:'Пожалуйста, посмотрите',date}
    ]
    const files=[
-     {id:21,name:'Фото.png',type:'image',urlDownload:'/picture',image:{width:96,height:55},size:123},
+     {id:21,name:'Фото.png',type:'image',urlPreview:'/preview',urlDownload:'/original',image:{width:96,height:55},size:123},
      {id:22,name:'Пример.md',type:'file',urlDownload:'/doc',size:230}
    ]
    ses.protocol.handle('https',async request=>{
      const url=new URL(request.url)
      if(url.hostname!=='test-telebit24.bitrix24.ru') return new Response('Unexpected host',{status:400})
+     if(url.pathname==='/preview'||url.pathname==='/original'){
+       const width=url.pathname==='/preview'?12:96
+       if(width===96)globalThis.photoLoads++
+       const photo=nativeImage.createFromBitmap(Buffer.alloc(width*55*4,255),{width,height:55})
+       return new Response(photo.toJPEG(90),{headers:{'Content-Type':'image/jpeg'}})
+     }
      if(url.pathname==='/')return new Response('<!doctype html><meta charset=utf-8><script>window.BX={message:k=>({USER_ID:17,USER_NAME:"Демо Автор"})[k],bitrix_sessid:()=>"test-only"}</script>',{headers:{'Content-Type':'text/html'}})
      if(url.pathname==='/picture')return new Response(Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+XwP5ZgAAAABJRU5ErkJggg=='),x=>x.charCodeAt(0)),{headers:{'Content-Type':'image/png'}})
      if(url.pathname==='/doc')return new Response('# Этапы работ\n\n**Идеи** и сроки\n\n- Съёмка\n- Вёрстка\n\n| Этап | Ответственный |\n| --- | --- |\n| Дизайн | Ирина |\n\n<script>throw Error("bad")</script>\n\n![img](https://example.invalid/a.png)\n\n[Проверка](javascript:alert(1))')
@@ -48,6 +56,10 @@ try {
      const web=url.pathname==='/bitrix/services/main/ajax.php'
      const name=web?url.searchParams.get('action'):url.pathname.slice(6,-5)
      globalThis.actions.push(name)
+     if(name==='im.message.update'||name==='im.message.delete'){
+       const match=form.get('MESSAGE_ID')==='207'&&(name==='im.message.update'?form.get('MESSAGE')==='Исправлено':!form.has('MESSAGE'))
+       return Response.json({result:match})
+     }
      const task={id:'555',responsibleId:18,createdBy:17,title:'Подготовить каталог',changedDate:date,status:2}
      if(name==='im.v2.File.upload')globalThis.clip=Uint8Array.from(atob(form.get('fields[content]')),x=>x.charCodeAt(0))
      const result={
@@ -77,10 +89,18 @@ try {
  await click('Войти в Битрикс24')
  await page.locator('.chat-row').click()
  await page.locator('.thumbnail img').waitFor()
+ await page.locator('.thumbnail').hover()
+ await click('Скопировать изображение')
+ await page.locator('.copy-photo.copied').waitFor()
+ assert.equal(await app.evaluate(()=>globalThis.imageWidth),96)
+ assert.equal(await app.evaluate(()=>globalThis.photoLoads),1)
  await click('Открыть Фото.png')
  await page.locator('.image-view img').waitFor()
  await page.waitForFunction(()=>document.querySelector('.image-view img')?.naturalWidth>0)
  await click('Увеличить')
+ await page.getByRole('dialog').getByRole('button',{name:'Скопировать изображение'}).click()
+ await page.getByText('Изображение скопировано').waitFor()
+ assert.equal(await app.evaluate(()=>globalThis.photoLoads),2)
  await page.keyboard.press('Escape')
  await page.getByText('Пример.md').click()
  await page.locator('.md-view table').waitFor()
@@ -120,11 +140,15 @@ try {
  await click('Воспроизвести')
  await click('Пауза')
  await click('Расшифровать в Битрикс24')
- await page.getByText('Битрикс24 расшифровывает…').waitFor()
+ await page.getByRole('button',{name:'Битрикс24 расшифровывает…'}).waitFor()
  const event=(command,params)=>app.evaluate(({BrowserWindow},p)=>BrowserWindow.getAllWindows()[0].webContents.send('update',{type:'event',module:'im',...p}),{command,params})
  await event('fileTranscription',{fileId:77,status:'Success',transcriptText:'Проверяем звук и расшифровку.'})
  await event('addReaction',{userId:18,reaction:'redHeart',actualReactions:{reaction:{messageId:202,reactionCounters:{redHeart:2},reactionUsers:{redHeart:[18,19]}}}})
  await page.getByText('Проверяем звук и расшифровку.').waitFor()
+ await click('Скрыть текст')
+ assert.equal(await page.locator('#msg-203 .transcript').count(),0)
+ await click('Показать текст')
+ assert.equal(await page.locator('#msg-203 .transcript-btn').innerText(),'A')
  await page.getByRole('button',{name:'Люблю · 2'}).waitFor()
  await shot('media')
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(760,580))
@@ -168,12 +192,14 @@ try {
  await page.waitForFunction(()=>document.querySelectorAll('#msg-204 .waveform .heard').length>0&&
    new Set(Array.from(document.querySelectorAll('#msg-204 .waveform i'),e=>e.style.height)).size>3)
  await clip.getByRole('button',{name:'Расшифровать в Битрикс24'}).click()
- await clip.getByText('Расшифровка на портале отключена').waitFor()
- await shot('voice-refused')
- await clip.getByRole('button',{name:'Расшифровать на ПК'}).click()
  await clip.locator('.transcript').filter({hasText:/люблю/i}).waitFor({timeout:30000})
+ assert(!/На ПК|Скрыть текст/.test(await clip.innerText()))
  assert.equal(await app.evaluate(()=>globalThis.sampleRequests),1)
  await shot('local-speech')
+ await click('Меню')
+ await page.getByRole('switch',{name:'Тёмная тема'}).click()
+ await click('Закрыть')
+ await shot('local-speech-dark')
  await event('messageChat',{chatId:41,dialogId:'chat41',message:{id:205,author_id:17,params:{FILE_ID:[79]},chatId:41},
    files:[{id:79,name:'Аудио.m4a',type:'audio',urlDownload:'/speech',isTranscribable:false}]})
  await page.locator('#msg-205').getByRole('button',{name:'Расшифровать на ПК'}).waitFor()
@@ -191,6 +217,19 @@ try {
  await click('Открыть Фото-82.png')
  await page.locator('.image-view img[alt="Фото-82.png"]').waitFor()
  await page.keyboard.press('Escape')
+ await event('messageChat',{chatId:41,dialogId:'chat41',message:{id:207,author_id:17,text:'До правки',chatId:41}})
+ const own=page.locator('#msg-207 .bubble')
+ await own.click({button:'right'})
+ await page.getByRole('menuitem',{name:'Редактировать'}).click()
+ await page.locator('textarea').fill('Исправлено')
+ await click('Сохранить изменения')
+ await own.getByText('Исправлено').waitFor()
+ await event('messageChatUpdate',{chatId:41,messageId:207,message:{text:'Обновление с портала'}})
+ await own.getByText('Обновление с портала').waitFor()
+ await own.click({button:'right'})
+ await page.getByRole('menuitem',{name:'Удалить'}).click()
+ await page.getByRole('dialog').getByRole('button',{name:'Удалить',exact:true}).click()
+ await own.getByText('Сообщение удалено').waitFor()
  await click('Уведомления')
  await page.getByRole('link',{name:'Задача №555'}).waitFor()
  await shot('notices')
@@ -200,6 +239,7 @@ try {
  await click('Уведомления')
  await page.getByRole('link',{name:'Задача №556'}).waitFor()
  const actions=await app.evaluate(()=>globalThis.actions)
+ for(const name of ['im.message.update','im.message.delete'])assert.equal(actions.filter(x=>x===name).length,1,name)
  for(const name of ['im.v2.File.upload','im.v2.Chat.Message.Reaction.add','im.v2.Chat.Message.Reaction.delete','im.v2.Chat.Message.list','im.v2.Chat.Pin.tail','im.notify.get'])assert.equal(actions.filter(x=>x===name).length,1,name)
  assert.equal(actions.filter(x=>x==='im.v2.Disk.File.transcribe').length,2)
  assert(!actions.some(name=>name.startsWith('tasks.task.complete')||name.includes('notify.read')))

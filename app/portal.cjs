@@ -341,6 +341,13 @@ class Portal {
         return num(await call('im.chat.add',{TYPE:'CHAT',TITLE:title,USERS:users}))
       }
       case 'read': return call('im.dialog.read',{DIALOG_ID:dialog(p.id),MESSAGE_ID:num(p.message)})
+      case 'editMessage': {
+        // Bitrix24 interprets an empty MESSAGE as a deletion.
+        if(typeof p.text!=='string'||!p.text.trim())throw Error('Введите текст сообщения')
+        if(p.text.length>20000)throw Error('Сократите сообщение до 20 000 символов')
+        return call('im.message.update',{MESSAGE_ID:num(p.messageId),MESSAGE:p.text})
+      }
+      case 'deleteMessage': return call('im.message.delete',{MESSAGE_ID:num(p.messageId)})
       case 'send': {
         const message = String(p.text||'')
         if (message.length>20000) throw Error('Сократите сообщение до 20 000 символов')

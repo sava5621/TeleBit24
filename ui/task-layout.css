@@ -85,7 +85,7 @@
   .task-thread .mine .bubble{max-width:calc(100% - 38px)}
   .task-thread .voice-player{gap:6px}
   .task-thread .voice-title strong{font-size:13px}
-  .task-thread .transcript-btn{font-size:12px}
+  .task-thread .voice-strip{gap:5px}
 }
 @container discussion (max-width:420px){
   .task-thread .dialog-info>svg:not(.task-pattern){display:none}

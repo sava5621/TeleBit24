@@ -124,6 +124,10 @@ function Shell({s,notify,leave,connect,updates,viewUpdates}) {
           {!s.demo&&<small>{s.connection==='online'?'WebSocket подключён':'Нет соединения с WebSocket'}</small>}
         </div>
         <ThemeToggle onError={message=>s.toast(message)}/>
+        <button role="switch" aria-checked={s.autoLinks} onClick={()=>s.toggleAutoLinks()}
+          title="Автоматически передавать публичные ссылки из видимых сообщений в OpenUnfurl">
+          <Globe aria-hidden="true"/>Автопросмотр ссылок<span className="theme-switch" aria-hidden="true"/>
+        </button>
         <button onClick={viewUpdates}><RefreshCw/>{updates.phase==='available'?'Доступно обновление':'Обновления'} <small>{updates.version||updates.current}</small></button>
         {!s.demo && <button onClick={()=>api.call('preference',{value:!notify})}>{notify?<BellOff/>:<Bell/>}{notify?'Отключить уведомления':'Включить уведомления'}</button>}
         {!s.demo && <button onClick={()=>{s.call('reconnect');toggleMenu()}}><RefreshCw/>Переподключиться</button>}

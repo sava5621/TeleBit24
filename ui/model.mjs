@@ -65,21 +65,24 @@ export function readThrough(data,c,me) {
 export const wasRead=(c,m)=>!!m && (m.read===true || (m.id>0 && m.id<=c.readThrough))
 export function messageContent(input) {
   const text=chatText(input)
-  return {text,formatted:/\[USER=/i.test(input)?chatText(input,true):undefined}
+  return {text,raw:typeof input==='string'&&input!==text?input:undefined,formatted:/\[USER=/i.test(input)?chatText(input,true):undefined}
 }
 export function message(m,files={},urls={}) {
+  const deleted=positive(m.isDeleted??m.deleted??m.params?.IS_DELETED)
   const keys=m.params?.FILE_ID || m.params?.fileId || m.fileId || m.params?.file_id || m.fileIds
   const refs = (Array.isArray(keys)?keys:[keys]).filter(Boolean)
   const attachments=refs.map(id=>files[id] || {id,name:'Вложение'}).concat(m.file?.name?[m.file]:[])
   if (!attachments.length && m.files) attachments.push(...arr(m.files).map(f=>files[f.id||f]||f).filter(f=>f?.name))
   const transcript=m.params?.TRANSCRIPT_TEXT||m.params?.TRANSCRIPTION||m.params?.transcription||m.params?.transcriptText
   if (transcript && attachments.length===1) attachments[0]={...attachments[0],transcription:transcript}
-  return {id:Number(m.id),author:Number(m.author_id??m.senderId??m.authorId??m.sender_id??m.fromUserId??0),
+  const row={id:Number(m.id),author:Number(m.author_id??m.senderId??m.authorId??m.sender_id??m.fromUserId??0),
     date:moment(m.date || m.dateCreate) || Date.now(), ...messageContent(m.text??m.message??m.messageText),system:!!m.isSystem,
     read:positive(m.viewedByOthers??m.viewed_by_others)||/^(read|readed|viewed)$/i.test(m.status||''),
     attachments:attachments.map(file=>({...file,messageId:Number(m.id)||file.messageId||file.message_id,chatId:file.chatId||file.chat_id||m.chatId||m.chat_id})),
     link:portalLink(m,urls),reply:Number(m.params?.REPLY_ID || m.replyId || 0),edited:!!(m.params?.IS_EDITED==='Y'||m.edited)}
+  return deleted?{...row,...removedMessage()}:row
 }
+export const removedMessage=()=>({text:'Сообщение удалено',raw:undefined,formatted:undefined,link:undefined,attachments:[],deleted:true,reply:0,edited:false})
 export function chat(row,me) {
   const id = String(row.id), u = row.user && person(row.user)
   return {id,...taskReference(row),group:id.startsWith('chat'),chatId:Number(row.chat_id||row.chatId||row.chat?.id||id.match(/^chat(\d+)$/)?.[1]),
@@ -95,6 +98,7 @@ export function mergeMessages(...batches) {
   for (const batch of batches) for (const row of batch||[]) {
     if (!row.id) continue
     const old = map.get(row.id)
+    if(old?.deleted||row.deleted){map.set(row.id,old?.deleted?old:row);continue}
     const attachments = row.attachments?.length && (row.attachments[0].urlDownload || !old?.attachments?.length) ? row.attachments : old?.attachments || []
     map.set(row.id,{...old,...row,attachments,link:row.link||(row.text===old?.text?old?.link:undefined),read:!!(old?.read||row.read)})
   }

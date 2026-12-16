@@ -1,8 +1,9 @@
-const {app, BrowserWindow, ipcMain, session, Menu, Tray, Notification, shell, nativeImage, nativeTheme, powerMonitor, dialog, utilityProcess, clipboard} = require('electron')
+const {app, BrowserWindow, ipcMain, session, Menu, Tray, Notification, shell, nativeImage, nativeTheme, powerMonitor, dialog, utilityProcess, clipboard, safeStorage} = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const {Portal} = require('./portal.cjs')
 const {updater}=require('./updates.cjs')
+const {linkCache}=require('./link-cache.cjs')
 const {portalOrigin} = require('./transport.cjs')
 const APPID = 'TeleBit24.Bitrix24.Desktop'
 const root = path.join(__dirname,'..','out')
@@ -24,6 +25,7 @@ let main, tray, auth, portal, partition, quitting = false, badge = 0
 const toasts = new Set()
 const publish = event=>{ if (main && !main.isDestroyed()) main.webContents.send('update',event) }
 const updates=updater(app,prefs,savePrefs,publish)
+const previews=linkCache(path.join(app.getPath('userData'),'link-previews'),safeStorage)
 function show() {
   if (!main) return
   if (main.isMinimized()) main.restore()
@@ -273,6 +275,7 @@ async function action(name,p) {
       await partition.clearStorageData()
       await partition.clearCache()
       await partition.clearAuthCache()
+      await previews.clear()
       await session.defaultSession.clearCache()
       return
     case 'quit': app.quit(); return
@@ -287,13 +290,24 @@ async function action(name,p) {
     case 'badge': badge=Number(p.count); setTray(); return
     case 'reconnect': portal?.reconnect(); return
     case 'localSpeech': return localSpeech(p.samples)
+    case 'copyText':
     case 'copyCode':
-      if(typeof p.text!=='string'||p.text.length>200000)throw Error('Не удалось скопировать код')
+      if(typeof p.text!=='string'||p.text.length>200000)throw Error('Не удалось скопировать текст')
       return clipboard.writeText(p.text)
+    case 'copyImage': {
+      const {bytes}=p
+      if(!(bytes instanceof Uint8Array)||bytes.length<33||bytes.length>96*1024*1024)throw Error('Не удалось скопировать изображение')
+      const png=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+      if(png.toString('hex',0,8)!=='89504e470d0a1a0a'||png.toString('ascii',12,16)!=='IHDR'||
+        png.readUInt32BE(16)*png.readUInt32BE(20)>64_000_000)throw Error('Недопустимое изображение')
+      const image=nativeImage.createFromBuffer(png)
+      if(image.isEmpty())throw Error('Не удалось прочитать изображение')
+      return clipboard.writeImage(image)
+    }
     case 'link':
       if (!isHTTPS(p.url)) throw Error('Разрешены только ссылки HTTPS')
       return shell.openExternal(p.url)
-    case 'linkPreview': return require('./links.cjs').preview(p.url,{portalHost:prefs.host||''})
+    case 'linkPreview': return previews.get(p.url,prefs.host||'',portal?.user.id||'demo',p.automatic===true)
     case 'preview':
     case 'download': {
       if (!portal) throw Error('Войдите на портал')

@@ -5,6 +5,7 @@ import {fileKind} from './features.mjs'
 import {EmojiPicker,richEmoji} from './emoji'
 import {DraftField} from './draft'
 import {LinkPreview} from './links'
+import {MessageMenu,DeleteMessage} from './message-actions'
 import {NewGroup} from './people'
 import {ChatMarkdown,FormatBar} from './markdown'
 import {formatSelection,openFence,summary} from './format.mjs'
@@ -91,7 +92,7 @@ export function Chats({s}) {
 
 const isPhoto=file=>fileKind(file)==='image'
 const standaloneEmoji=/^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?:\s*\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?){0,2}$/u
-function Bubble({s,c,m,prev,next,original,reply,searching,photos}) {
+function Bubble({s,c,m,prev,next,original,reply,searching,photos,context}) {
   const [aspect,setAspect]=useState(0)
   const mine=m.author==s.me.id
   const author=s.users[m.author]||{name:'Участник '+m.author}
@@ -106,6 +107,14 @@ function Bubble({s,c,m,prev,next,original,reply,searching,photos}) {
   return <div className={'bubble-row '+(mine?'mine ':'')+(first?'first ':'')+(last?'last':'')} id={'msg-'+m.id}>
     {!mine && c.group && <span className="sender">{last&&<Avatar item={author} size={34}/>}</span>}
     <div className={['bubble',m.deleted&&'deleted',count&&'photo-bubble',bare&&'photo-bare',bigEmoji&&'emoji-bubble'].filter(Boolean).join(' ')}
+      onContextMenu={e=>{
+        if(m.deleted||m.system||e.target.closest('dialog,input,textarea'))return
+        e.preventDefault()
+        const range=window.getSelection()
+        const selected=range?.anchorNode&&e.currentTarget.contains(range.anchorNode)?range.toString():''
+        const href=e.target.closest('a')?.getAttribute('href')||''
+        context({m,x:e.clientX,y:e.clientY,selected,href})
+      }}
       style={count?{'--ratio':ratio}:undefined} onDoubleClick={e=>{if(!m.deleted&&!e.target.closest('button,a,code')&&!window.getSelection()?.toString())reply(m)}}>
       {sender&&<div className="author" data-shade={Number(m.author)%6}>{author.name}</div>}
       {m.reply>0 && <button className="quote" disabled={!original||searching} onClick={()=>document.getElementById('msg-'+m.reply)?.scrollIntoView({block:'center',behavior:'smooth'})}>
@@ -116,7 +125,7 @@ function Bubble({s,c,m,prev,next,original,reply,searching,photos}) {
       </div>}
       {other.map((file,i)=><Attachment s={s} c={c} key={file.id||i} file={file}/>)}
       {!!(m.formatted||m.text)?.trim()&&<ChatMarkdown s={s} text={m.formatted||m.text}/>}
-      {!m.deleted&&<LinkPreview s={s} text={m.text} meta={m.link}/>}
+      {!m.deleted&&<LinkPreview s={s} text={m.text} meta={m.link} automatic/>}
       <span className="bubble-meta">
         {!m.deleted&&<ReactionBar {...{s,m}}/>}
         <span className="stamp" title={new Date(m.date).toLocaleString('ru-RU')}>{m.edited?'изм. ':''}{clock(m.date)}
@@ -127,12 +136,12 @@ function Bubble({s,c,m,prev,next,original,reply,searching,photos}) {
   </div>
 }
 
-function Composer({s,c,reply,setReply,toEnd,embedded}) {
+function Composer({s,c,reply,setReply,toEnd,embedded,editing,setEditing,recording,record}) {
   const id=c.id
-  const [text,update]=useState(s.drafts[id]||'')
+  const [draft,update]=useState(s.drafts[id]||'')
+  const text=editing?.text??draft
   const [pending,setPending]=useState(false)
   const [file,attach]=useState(null)
-  const [recording,record]=useState(false)
   const [emojis,toggle]=useState(false)
   const [formatting,format]=useState(false),[thumb,setThumb]=useState('')
   useEffect(()=>{
@@ -142,7 +151,16 @@ function Composer({s,c,reply,setReply,toEnd,embedded}) {
     return ()=>URL.revokeObjectURL(url)
   },[file])
   const picker=useRef(),box=useRef(),area=useRef()
-  function edit(value){s.drafts[id]=value;update(value)}
+  function edit(value){
+    if(editing)return setEditing({...editing,text:value})
+    s.drafts[id]=value;update(value)
+  }
+  useEffect(()=>{
+    if(!editing)return
+    const el=area.current
+    el?.focus()
+    el?.setSelectionRange(el.value.length,el.value.length)
+  },[editing?.m.id])
   function apply(kind){
     const el=area.current
     const {value,start,end}=formatSelection(text,el.selectionStart,el.selectionEnd,kind)
@@ -164,13 +182,19 @@ function Composer({s,c,reply,setReply,toEnd,embedded}) {
   },[])
   function choose(f) {
     if (!f) return
+    if(editing)return s.toast('Сначала завершите редактирование')
     if (!f.size||f.size>20*1024*1024) return s.toast('Выберите непустой файл до 20 МБ')
     attach(f);setReply(null)
   }
   async function submit() {
-    if (pending||(!text.trim()&&!file)) return
+    if (pending||(!text.trim()&&(editing||!file))) return
     setPending(true);toggle(false);format(false)
     try {
+      if(editing){
+        if(text!==editing.initial)await s.changeMessage(id,editing.m,'editMessage',text)
+        setEditing(null)
+        return
+      }
       const fileData=file?{name:file.name,size:file.size,mime:file.type,content:await new Promise((ok,no)=>{
         const reader=new FileReader()
         reader.onload=()=>ok(reader.result.split(',')[1])
@@ -184,12 +208,14 @@ function Composer({s,c,reply,setReply,toEnd,embedded}) {
   }
   if(recording)return <div className="composer"><VoiceRecorder {...{s,id,toEnd}} close={()=>{record(false);requestAnimationFrame(()=>area.current?.focus())}}/></div>
   return <div className="composer" ref={box} onDrop={e=>{e.preventDefault();choose(e.dataTransfer.files[0])}} onDragOver={e=>e.preventDefault()}>
-    {(reply||file) && <div className="reply-bar">{file?(thumb?<img className="draft-photo" alt="" src={thumb}/>:<Paperclip/>):<Reply/>}
+    {editing?<div className="reply-bar"><SquarePen size={19}/><span className="ellipsis">Редактирование сообщения</span>
+      <IconButton label="Отменить редактирование" icon={X} disabled={pending} onClick={()=>setEditing(null)}/></div>:
+      (reply||file) && <div className="reply-bar">{file?(thumb?<img className="draft-photo" alt="" src={thumb}/>:<Paperclip/>):<Reply/>}
       <span className="ellipsis">{file?file.name:preview(reply)}</span>
       <IconButton icon={X} label="Убрать" onClick={()=>{attach(null);setReply(null)}}/></div>}
     <div className="composer-line">
       <input type="file" hidden ref={picker} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
-      <IconButton label="Прикрепить файл" icon={Paperclip} size={25} disabled={pending} onClick={()=>picker.current.click()}/>
+      {!editing&&<IconButton label="Прикрепить файл" icon={Paperclip} size={25} disabled={pending} onClick={()=>picker.current.click()}/>}
       <DraftField {...{area,text,edit}}>
       <textarea rows={1} spellCheck lang="ru" placeholder="Написать сообщение..." aria-label="Сообщение" ref={area} value={text} readOnly={pending}
         onFocus={e=>{if(embedded){s.taskEditor={id,element:e.currentTarget};s.markRead()}}}
@@ -203,13 +229,14 @@ function Composer({s,c,reply,setReply,toEnd,embedded}) {
             if(!e.ctrlKey&&openFence(text.slice(0,e.currentTarget.selectionStart)))return
             e.preventDefault();submit()
           }
-          if (e.key==='Escape'){if(!emojis&&!formatting){setReply(null);attach(null)}toggle(false);format(false)}
+          if (e.key==='Escape'){if(!emojis&&!formatting){if(editing)setEditing(null);else{setReply(null);attach(null)}}toggle(false);format(false)}
         }}/>
       </DraftField>
       <IconButton icon={CaseSensitive} size={23} label="Форматирование Markdown" className="format-button" disabled={pending}
         aria-expanded={formatting} onMouseDown={e=>e.preventDefault()} onClick={()=>{toggle(false);format(!formatting);area.current.focus()}}/>
       <IconButton icon={Smile} size={25} label="Эмодзи" disabled={pending} aria-expanded={emojis} onClick={()=>{format(false);toggle(!emojis)}}/>
-      {!pending&&!text.trim()&&!file&&!reply?<IconButton className="mic" icon={Mic} size={25} label="Записать голосовое" onClick={()=>{toggle(false);record(true)}}/>:
+      {editing?<IconButton className={'send '+(pending?'spin':'')} icon={pending?LoaderCircle:Check} size={26} label="Сохранить изменения" disabled={pending||!text.trim()} onClick={submit}/>:
+        !pending&&!text.trim()&&!file&&!reply?<IconButton className="mic" icon={Mic} size={25} label="Записать голосовое" onClick={()=>{toggle(false);record(true)}}/>:
         <IconButton className={'send '+(pending?'spin':'')} icon={pending?LoaderCircle:SendHorizontal} size={26} label="Отправить" disabled={pending||!text.trim()&&!file} onClick={submit}/>}
     </div>
     {!!text&&<LinkPreview s={s} text={text}/>}
@@ -226,6 +253,8 @@ export function Thread({s,c,taskId}) {
   const embedded=!!taskId,Root=embedded?'section':'main'
   const id=c.id, container=useRef(), before=useRef()
   const [members,showMembers]=useState(false)
+  const [menu,context]=useState(null),[editing,setEditing]=useState(null),[deleting,remove]=useState(null)
+  const [recording,record]=useState(false)
   const [reply,respond]=useState(null), [search,setSearch]=useState(null), [hits,setHits]=useState(null)
   const [waiting,wait]=useState(false), [down,showDown]=useState(false)
   const currentSearch=useRef(null)
@@ -265,7 +294,12 @@ export function Thread({s,c,taskId}) {
     } catch(e) {s.toast(e)} finally {wait(false)}
   }
   const close=()=>{setSearch(null);setHits(null)}
-  const answer=m=>{respond(m);close()}
+  const answer=m=>{if(editing||recording)return s.toast('Сначала завершите редактирование или запись');respond(m);close()}
+  const startEdit=m=>{
+    if(editing||recording)return s.toast('Сначала завершите редактирование или запись')
+    const text=m.raw??m.text
+    setEditing({m,text,initial:text})
+  }
   return <Root className={'thread'+(embedded?' task-thread':'')} aria-label={embedded?'Чат задачи':c.title}>
     <header className="thread-head">
       {search!==null?<><SearchBox focus value={search} onChange={v=>{setSearch(v);setHits(null)}} onSearch={find} placeholder="Найти сообщение"/>
@@ -298,7 +332,7 @@ export function Thread({s,c,taskId}) {
           {!rows.length&&!s.loading[history]&&!s.errors[history]&&<div className="date"><span>{search?'Сообщений не найдено':'Начните переписку'}</span></div>}
           {rows.map((m,i)=><Fragment key={m.id}>
             {(!i||day(m.date)!==day(rows[i-1].date)) && <div className="date"><span>{dateTitle(m.date)}</span></div>}
-            <Bubble {...{s,c,m,photos}} original={lookup[m.reply]} prev={rows[i-1]} next={rows[i+1]} reply={answer} searching={!!search}/>
+            <Bubble {...{s,c,m,photos,context}} original={lookup[m.reply]} prev={rows[i-1]} next={rows[i+1]} reply={answer} searching={!!search}/>
           </Fragment>)}
           {s.newer?.[id] && <button className="pill" onClick={()=>s.newerPage(id)}>Следующие сообщения</button>}
           {s.errors['newer'+id] && <ErrorLine error={s.errors['newer'+id]}/>}
@@ -306,6 +340,11 @@ export function Thread({s,c,taskId}) {
       </div>
       {down&&<IconButton className="go-down" label="К последним сообщениям" icon={ArrowDown} onClick={toEnd}/>}
     </div>
-    <Composer {...{s,c,reply,toEnd,embedded}} setReply={respond}/>
+    {menu&&!menu.m.deleted&&<MessageMenu {...{s,menu,remove}} reply={answer} edit={startEdit} close={()=>context(null)}/>}
+    {deleting&&<DeleteMessage {...{s,id}} m={deleting} close={()=>remove(null)} removed={()=>{
+      if(editing?.m.id===deleting.id)setEditing(null)
+      if(reply?.id===deleting.id)respond(null)
+    }}/>}
+    <Composer {...{s,c,reply,toEnd,embedded,editing,setEditing,recording,record}} setReply={respond}/>
   </Root>
 }

@@ -1,12 +1,12 @@
 import {useEffect,useRef,useState,useMemo} from 'react'
-import {ChevronLeft,ChevronRight,Download,FileText,Image as ImageIcon,LoaderCircle,Mic,Pause,Play,Square,SendHorizontal,Trash2,TextQuote,X} from 'lucide-react'
+import {ChevronLeft,ChevronRight,Download,FileText,Image as ImageIcon,LoaderCircle,Mic,Pause,Play,Square,SendHorizontal,Trash2,X} from 'lucide-react'
 import {Marked} from 'marked'
 import DOMPurify from 'dompurify'
 import {fileKind,fileUrl,getTranscript} from './features.mjs'
 import {IconButton,Busy,Modal,ErrorLine,follow} from './common'
 import {plain} from './model.mjs'
 import {Spreadsheet} from './sheet'
-import {PhotoViewport} from './photo'
+import {CopyPhotoButton,PhotoViewport} from './photo'
 
 const mime={jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',png:'image/png',gif:'image/gif',avif:'image/avif',bmp:'image/bmp',m4a:'audio/mp4',aac:'audio/aac',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',opus:'audio/ogg',webm:'audio/webm',flac:'audio/flac'}
 const time=n=>Number.isFinite(n)?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'0:00'
@@ -14,10 +14,11 @@ const spec=(f,url)=>({url:url||fileUrl(f),taskFile:f.taskFile,name:f.name,kind:f
 export async function saveFile(s,file) {
   if(await s.call('download',spec(file))) s.toast('Файл сохранён')
 }
+const thumbUrl=f=>f.urlPreview||f.url_preview||f.mediaUrl?.preview?.[640]
 async function load(s,f,thumb) {
   const kind=fileKind(f)
   if (s.demo&&f.blob)return kind==='markdown'?f.blob.text():kind==='sheet'?new Uint8Array(await f.blob.arrayBuffer()):f.blob
-  const url=thumb&&(f.urlPreview||f.url_preview||f.mediaUrl?.preview?.[640])||fileUrl(f)||f.urlPreview||f.url_preview||f.mediaUrl?.preview?.[250]
+  const url=thumb&&thumbUrl(f)||fileUrl(f)||f.urlPreview||f.url_preview||f.mediaUrl?.preview?.[250]
   if(!url&&!f.taskFile)throw Error('Файл недоступен')
   const result=await s.call('preview',spec(f,url)).catch(e=>{
     if(thumb&&url!==fileUrl(f)&&fileUrl(f))return s.call('preview',spec(f))
@@ -38,7 +39,7 @@ function useFile(s,file,enabled,thumb=false) {
       if(stale)return
       if(typeof data==='string')set({text:data})
       else if(fileKind(file)==='sheet')set({bytes:data})
-      else {url=URL.createObjectURL(data);set({url})}
+      else {url=URL.createObjectURL(data);set({url,blob:data})}
     }).catch(e=>{if(!stale)set({error:e.message})})
     return ()=>{stale=true;if(url)URL.revokeObjectURL(url)}
   },[s,file.id,fileUrl(file),enabled,thumb,attempt])
@@ -79,25 +80,35 @@ function voiceSource(fetchBlob) {
   }
   return {get,samples:()=>decoding??=decode().finally(()=>{decoding=null})}
 }
-function waveform(samples) {
-  const count=48,peaks=new Array(count).fill(0)
-  for(let i=0;i<samples.length;i++){
-    const bin=Math.floor(i*count/samples.length)
-    peaks[bin]=Math.max(peaks[bin],Math.abs(samples[i]))
-  }
-  const max=Math.max(.001,...peaks)
-  return peaks.map(v=>Math.round(3+21*Math.sqrt(v/max)))
+// Compress the dynamic range so quiet syllables stay distinct from pauses.
+function waveform(samples,count){
+  if(!samples)return Array(count).fill(5)
+  const levels=Array.from({length:count},(_,i)=>{
+    const from=Math.floor(i*samples.length/count),to=Math.floor((i+1)*samples.length/count)
+    let energy=0
+    for(let j=from;j<to;j++)energy+=samples[j]*samples[j]
+    return Math.sqrt(energy/Math.max(1,to-from))
+  })
+  const peak=Math.max(.004,[...levels].sort((a,b)=>a-b)[Math.floor(count*.95)])
+  return levels.map(v=>5+Math.round(19*Math.pow(Math.min(1,v/peak),.55)))
 }
 function Player({url,source,auto=false,stopOnError}) {
   const audio=useRef()
   const [at,seek]=useState(0),[length,duration]=useState(0),[playing,show]=useState(false),[rate,speed]=useState(1)
-  const [bars,draw]=useState(()=>new Array(48).fill(4))
+  const track=useRef()
+  const [count,resize]=useState(36),[samples,draw]=useState(null)
+  const bars=useMemo(()=>waveform(samples,count),[samples,count])
+  useEffect(()=>{
+    const observer=new ResizeObserver(([entry])=>resize(Math.max(8,Math.min(96,Math.floor(entry.contentRect.width/5)))))
+    observer.observe(track.current)
+    return ()=>observer.disconnect()
+  },[])
   const play=()=>audio.current.play().catch(e=>{if(e.name!=='AbortError')stopOnError()})
   useEffect(()=>{if(auto)play()},[url])
   useEffect(()=>{
     if(!length||length>900)return
     let stale=false
-    source.samples().then(pcm=>{if(!stale)draw(waveform(pcm))}).catch(()=>{})
+    source.samples().then(pcm=>{if(!stale)draw(pcm)}).catch(()=>{})
     return ()=>{stale=true}
   },[source,length])
   return <div className="voice-player">
@@ -108,7 +119,7 @@ function Player({url,source,auto=false,stopOnError}) {
       onTimeUpdate={e=>seek(e.target.currentTime)}/>
     <IconButton className="play-voice" label={playing?'Пауза':'Воспроизвести'} icon={playing?Pause:Play} size={19} onClick={()=>playing?audio.current.pause():play()}/>
     <div className="voice-track">
-      <div className="waveform">
+      <div className="waveform" ref={track}>
         {bars.map((height,i)=><i aria-hidden key={i} style={{height}} className={i*length<at*bars.length?'heard':''}/>)}
         <input type="range" min="0" max={length||1} step=".05" value={at} aria-label="Позиция воспроизведения"
           aria-valuetext={time(at)+' из '+time(length)} disabled={!length}
@@ -138,7 +149,7 @@ function AudioFile({s,file,c,auto=false}) {
   const transcribable=!!(file.id&&(file.chatId||c?.chatId)&&!/^(?:false|0|N)$/i.test(file.isTranscribable??file.is_transcribable))
   const voice=file.isVoiceNote||/\.m4a$/i.test(file.name)
   const local=async()=>{
-    if(s.transcripts[key]?.localPending)return
+    if(s.closed||s.transcripts[key]?.localPending)return
     expand(true)
     const update=patch=>{s.transcripts[key]={...s.transcripts[key],...patch};s.change()}
     update({localPending:true,localError:''})
@@ -150,25 +161,31 @@ function AudioFile({s,file,c,auto=false}) {
     }catch(e){update({localError:e.message})}
     finally{update({localPending:false})}
   }
+  const busy=!text&&(state.pending||state.localPending)
+  const portal=transcribable&&!state.error
+  const label=text?(expanded?'Скрыть текст':'Показать текст'):state.localPending?'Распознаю на ПК…':state.pending?'Битрикс24 расшифровывает…':portal?'Расшифровать в Битрикс24':'Расшифровать на ПК'
+  async function toggle(e){
+    if(text)return expand(!expanded)
+    if(!portal||e.shiftKey)return local()
+    expand(true)
+    await s.transcribe(file,c)
+    if(s.transcripts[key]?.error)await local()
+  }
   return <div className="audio-wrap" onDoubleClick={e=>e.stopPropagation()}>
-    {error?<ErrorLine error={error} retry={()=>start(n=>n+1)}/>:
-      url?<Player url={url} source={source} auto stopOnError={()=>fail('Не удалось воспроизвести аудио')}/>:<div className="voice-player">
-        <IconButton className={'play-voice '+(attempt?'spin':'')} icon={attempt?LoaderCircle:Play} label="Воспроизвести" disabled={!!attempt} onClick={()=>start(1)} size={19}/>
-        <div className="voice-title"><strong className="ellipsis">{voice?'Голосовое сообщение':file.name}</strong>
-          <small>{file.size>0?Math.ceil(file.size/1024)+' КБ · ':''}{file.name?.split('.').pop()?.toUpperCase()}</small></div>
-      </div>}
-    <div className="transcript-tools">
-      <TextQuote size={16} aria-hidden/>
-      {text?<button className="transcript-btn" onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?'Скрыть текст':'Показать текст'}</button>:
-        state.localPending?<span role="status">Распознаю на ПК…</span>:<>
-          {transcribable&&<button className="transcript-btn" disabled={state.pending} aria-label="Расшифровать в Битрикс24"
-            onClick={()=>{expand(true);s.transcribe(file,c)}}>{state.pending?'Битрикс24 расшифровывает…':state.error?'Повторить в Битрикс24':'Расшифровать в Битрикс24'}</button>}
-          <button className="transcript-btn" aria-label="Расшифровать на ПК" title="Распознать русскую речь на этом компьютере" onClick={local}>
-            {transcribable&&!state.error?'На ПК':'Расшифровать на ПК'}</button>
-        </>}
-      {text&&state.source==='local'&&<small>На ПК</small>}
+    <div className="voice-strip">
+      {error?<ErrorLine error={error} retry={()=>start(n=>n+1)}/>:
+        url?<Player url={url} source={source} auto stopOnError={()=>fail('Не удалось воспроизвести аудио')}/>:<div className="voice-player">
+          <IconButton className={'play-voice '+(attempt?'spin':'')} icon={attempt?LoaderCircle:Play} label="Воспроизвести" disabled={!!attempt} onClick={()=>start(1)} size={19}/>
+          <div className="voice-title"><strong className="ellipsis">{voice?'Голосовое сообщение':file.name}</strong>
+            <small>{file.size>0?Math.ceil(file.size/1024)+' КБ · ':''}{file.name?.split('.').pop()?.toUpperCase()}</small></div>
+        </div>}
+      <button type="button" className="transcript-btn" disabled={!!busy} aria-busy={!!busy} aria-label={label}
+        title={portal&&!text&&!busy?label+' · Shift + щелчок для расшифровки на ПК':label}
+        aria-expanded={text?expanded:undefined} onClick={toggle}>
+        {busy?<LoaderCircle className="spin" size={16}/>:<span aria-hidden="true">A</span>}
+      </button>
     </div>
-    {text&&expanded?<p className="transcript">{plain(text)}</p>:!text&&!state.localPending&&(state.localError||state.error)&&
+    {text&&expanded?<p className="transcript">{plain(text)}</p>:!text&&!busy&&(state.localError||state.error)&&
       <small className="transcript-error" role="status">{state.localError||state.error}</small>}
   </div>
 }
@@ -195,10 +212,11 @@ export function FileViewer({s,file,close,c,photos:items}) {
 }
 function MediaView({s,file,close,c,navigation}) {
   const kind=fileKind(file)
-  const {url,text,bytes,error,retry}=useFile(s,file,kind!=='audio')
+  const {url,blob,text,bytes,error,retry}=useFile(s,file,kind!=='audio')
   const [failed,fail]=useState('')
   return <Modal title={file.name} close={close} className={'viewer '+kind} tools={<>
     {navigation}
+    {kind==='image'&&<CopyPhotoButton original={()=>blob} disabled={!blob||!!failed}/>}
     {kind!=='audio'&&<IconButton icon={Download} label="Скачать файл" onClick={()=>saveFile(s,file).catch(e=>fail(e.message))}/>}</>}>
     {error||failed?<ErrorLine error={error||failed} retry={()=>{fail('');retry()}}/>:
       kind==='audio'?<AudioFile s={s} file={file} c={c} auto/>:
@@ -215,19 +233,24 @@ export function photoRatio(file) {
 function Thumbnail({s,file,open,onRatio}) {
   const [visible,show]=useState(false),[failed,fail]=useState(false),[actual,measure]=useState(0)
   const el=useRef()
-  const {url,error}=useFile(s,file,visible,true)
+  const {url,blob,error}=useFile(s,file,visible,true)
+  const preview=thumbUrl(file)
+  const original=()=>blob&&(!preview||preview===fileUrl(file))?blob:load(s,file,false)
   useEffect(()=>{
     const o=new IntersectionObserver(([entry])=>{if(entry.isIntersecting){show(true);o.disconnect()}},{rootMargin:'150px'})
     o.observe(el.current)
     return ()=>o.disconnect()
   },[])
   const ratio=actual||photoRatio(file)||1.5
-  return <button className="thumbnail" ref={el} aria-label={'Открыть '+file.name} onClick={open} style={{aspectRatio:Math.max(.38,Math.min(4,ratio))}}>
-    {error||failed?<><ImageIcon/><span>{file.name}</span></>:url?<img alt={file.name} src={url} onError={()=>fail(true)} onLoad={e=>{
-      const {naturalWidth:w,naturalHeight:h}=e.currentTarget
-      if(w>1&&h>1){measure(w/h);onRatio?.(w/h)}
-    }}/>:<Busy/>}
-  </button>
+  return <>
+    <button className="thumbnail" ref={el} aria-label={'Открыть '+file.name} onClick={open} style={{aspectRatio:Math.max(.38,Math.min(4,ratio))}}>
+      {error||failed?<><ImageIcon/><span>{file.name}</span></>:url?<img alt={file.name} src={url} onError={()=>fail(true)} onLoad={e=>{
+        const {naturalWidth:w,naturalHeight:h}=e.currentTarget
+        if(w>1&&h>1){measure(w/h);onRatio?.(w/h)}
+      }}/>:<Busy/>}
+    </button>
+    <CopyPhotoButton compact original={original} onError={message=>s.toast(message)}/>
+  </>
 }
 export function Attachment({s,file,c,photos,onRatio}) {
   const [view,open]=useState(false),[busy,wait]=useState(false)

@@ -107,6 +107,8 @@ export function createDemo() {
       }
       case 'send':return {id:++serial,file:p.file && {id:serial,name:p.file.name,size:p.file.size,isVoiceNote:!!p.file.voice,isTranscribable:false,
         blob:new Blob([Uint8Array.from(atob(p.file.content),c=>c.charCodeAt(0))],{type:p.file.voice?(p.file.name.endsWith('m4a')?'audio/mp4':'audio/webm'):p.file.mime})}}
+      case 'editMessage':
+      case 'deleteMessage': return true
       case 'download': throw Error('В деморежиме доступны только примеры вложений')
     }
   }}

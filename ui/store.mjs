@@ -1,4 +1,4 @@
-import {plain,messageContent,arr,chat,person,message,mergeMessages,byId,task,finished,participating,pushMessage,taskEvent,notificationTask,readThrough,presence} from './model.mjs'
+import {plain,messageContent,removedMessage,arr,chat,person,message,mergeMessages,byId,task,finished,participating,pushMessage,taskEvent,notificationTask,readThrough,presence} from './model.mjs'
 import {createDemo} from './demo.mjs'
 import {patternSeed,taskReference} from './discussions.mjs'
 import {portalLink} from './links.mjs'
@@ -15,6 +15,8 @@ export class Workspace {
     this.render=render
     this.demo=demo
     this.settingsKey=settingsKey(host,this.me.id)
+    this.autoLinks=true
+    try {this.autoLinks=globalThis.localStorage?.getItem(this.settingsKey+':autoLinks')!=='off'}catch{}
     const prefs=readSettings(this.settingsKey)
     this.folders=prefs.folders
     this.patterns={}
@@ -67,6 +69,12 @@ export class Workspace {
   dispose() {
     this.closed=true
     for (const timer of Object.values(this.timers)) clearTimeout(timer)
+  }
+  toggleAutoLinks(){
+    const autoLinks=!this.autoLinks
+    try{localStorage.setItem(this.settingsKey+':autoLinks',autoLinks?'on':'off')}
+    catch{this.toast('Не удалось сохранить настройку предпросмотра')}
+    this.change({autoLinks})
   }
   later(key,fn,ms) {
     clearTimeout(this.timers[key])
@@ -396,6 +404,27 @@ export class Workspace {
     } catch (e) { this.toast(e) }
     finally {this.reading[id]=false}
   }
+  patchMessage(id,mid,patch,extra){
+    const pins=this.pins[id]
+    const rows=[this.chats[id]?.last,this.messages[id]?.find(m=>m.id===mid),pins?.find(p=>p.mid===mid)?.msg,extra]
+    for(const row of new Set(rows))if(row?.id===mid&&!row.deleted)Object.assign(row,patch)
+    if(patch.deleted){
+      delete this.reactions[mid]
+      if(pins)this.pins[id]=pins.filter(p=>p.mid!==mid)
+    }
+  }
+  async changeMessage(id,m,action,text){
+    const current=this.messages[id]?.find(row=>row.id===m.id)||m
+    if(!['editMessage','deleteMessage'].includes(action)||!m.id||current.author!=this.me.id||current.deleted||current.system)
+      throw Error('Это сообщение нельзя изменить')
+    const remove=action==='deleteMessage'
+    if(!remove&&!text?.trim())throw Error('Введите текст сообщения')
+    const ok=await this.call(action,{messageId:m.id,...(!remove&&{text})})
+    if(ok!==true)throw Error('Битрикс24 не подтвердил изменение сообщения')
+    if(this.closed)return
+    this.patchMessage(id,m.id,remove?removedMessage():{...messageContent(text),edited:true,link:undefined},m)
+    this.change()
+  }
   async send(id,text,file,reply) {
     const result=await this.call('send',{id,text,file,reply:reply?.id})
     const m=message({id:result.id,text,author_id:this.me.id,date:Date.now(),file:result.file,replyId:reply?.id})
@@ -562,15 +591,10 @@ export class Workspace {
     if (!c) return
     const id=c.id
     if (/^(messageChat|message)(Update|Delete|DeleteComplete)$/i.test(command)) {
-      const patch=m=>{
-        if (!m || m.id!==mid) return
-        m.link=undefined
-        if (/delete/i.test(command)) Object.assign(m,{text:'Сообщение удалено',formatted:undefined,attachments:[],deleted:true})
-        else Object.assign(m,{...messageContent(p.message?.text??p.text??p.message),edited:true,
-          link:portalLink(typeof p.message==='object'&&p.message?p.message:p,byId(p.urls||p.urlPreviews))})
-      }
-      patch(c.last)
-      this.messages[id]?.forEach(patch)
+      const body=p.message?.text??p.message?.message??p.text??p.message
+      if(/delete/i.test(command))this.patchMessage(id,mid,removedMessage())
+      else if(typeof body==='string')this.patchMessage(id,mid,{...messageContent(body),edited:true,
+        link:portalLink(typeof p.message==='object'&&p.message?p.message:p,byId(p.urls||p.urlPreviews))})
     } else if (/^(readMessage(Chat)?(Opponent)?|readChat|chatRead|messageRead|messageViewed|readMessageOpponentChat)$/i.test(command)) {
       const reader=p.readerId||p.reader_id||p.readBy||p.userId||p.user_id
       const other=reader && String(reader)!==this.me.id && (c.group||String(reader)===id)
