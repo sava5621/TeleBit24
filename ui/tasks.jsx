@@ -7,7 +7,8 @@ import {Check,Circle,CircleCheckBig,CircleUserRound,CalendarDays,Flag,Plus,Penci
 import {Avatar,Busy,ErrorLine,IconButton,SearchBox,PersonRow,Linked,clock,shortDate,day,dateTitle,usePeople} from './common'
 import {finished,plain} from './model.mjs'
 import {FileViewer} from './media'
-import {fileKind} from './features.mjs'
+import {saveFile} from './downloads'
+import {fileKind,showDownload} from './features.mjs'
 
 const late=t=>t.deadline>0 && t.deadline<Date.now() && !finished(t)
 const deadline=t=>t.deadline?dateTitle(t.deadline)+', '+clock(t.deadline):'Без срока'
@@ -175,13 +176,9 @@ function FileRow({s,file,fromChat=false}) {
   const Icon=kind==='audio'?AudioLines:kind==='sheet'?FileSpreadsheet:/^(png|jpg|webp|jpeg|gif|svg)$/.test(type)?FileImage:
     /^(pdf|txt|docx?|rtf)$/.test(type)?FileText:/^(zip|rar|7z)$/.test(type)?FileArchive:File
   const size=file.size>0 ? (file.size>=1048576?(file.size/1048576).toFixed(1)+' МБ':Math.ceil(file.size/1024)+' КБ'):''
-  const url=file.urlDownload||file.url_download||file.downloadUrl||file.urlShow
   async function save(){
     wait(true)
-    try{
-      if(!url&&!file.taskFile&&!s.demo) throw Error('Нет ссылки для скачивания')
-      if(await s.call('download',{url,name,taskFile:file.taskFile})) s.toast('Файл сохранён')
-    }catch(e){s.toast(e)}finally{wait(false)}
+    try{await saveFile(s,file)}finally{wait(false)}
   }
   return <div className="file-actions"><button className="file-row" title={name} onClick={kind?()=>open(true):save} disabled={busy||file.unavailable}>
     <span className={'file-type '+(Icon===FileSpreadsheet?'sheet':type==='pdf'?'pdf':'')}><Icon size={21}/></span>
@@ -190,7 +187,7 @@ function FileRow({s,file,fromChat=false}) {
     </span>
     {!kind&&(busy?<LoaderCircle className="spin"/>:!file.unavailable&&<Download size={18}/>)}
   </button>
-  {kind&&kind!=='audio'&&!file.unavailable&&<IconButton label="Скачать файл" icon={busy?LoaderCircle:Download} size={18} disabled={busy} onClick={save}/>}
+  {kind&&showDownload(file,kind)&&!file.unavailable&&<IconButton label="Скачать файл" icon={busy?LoaderCircle:Download} size={18} disabled={busy} onClick={save}/>}
   {view&&<FileViewer s={s} file={file} close={()=>open(false)}/>}</div>
 }
 function Checklist({rows}) {

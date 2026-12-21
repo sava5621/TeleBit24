@@ -2,18 +2,16 @@ import {useEffect,useRef,useState,useMemo} from 'react'
 import {ChevronLeft,ChevronRight,Download,FileText,Image as ImageIcon,LoaderCircle,Mic,Pause,Play,Square,SendHorizontal,Trash2,X} from 'lucide-react'
 import {Marked} from 'marked'
 import DOMPurify from 'dompurify'
-import {fileKind,fileUrl,getTranscript} from './features.mjs'
+import {fileKind,fileUrl,getTranscript,voiceNote,showDownload} from './features.mjs'
 import {IconButton,Busy,Modal,ErrorLine,follow} from './common'
 import {plain} from './model.mjs'
 import {Spreadsheet} from './sheet'
 import {CopyPhotoButton,PhotoViewport} from './photo'
+import {saveFile} from './downloads'
 
-const mime={jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',png:'image/png',gif:'image/gif',avif:'image/avif',bmp:'image/bmp',m4a:'audio/mp4',aac:'audio/aac',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',opus:'audio/ogg',webm:'audio/webm',flac:'audio/flac'}
+const mime={jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',png:'image/png',gif:'image/gif',avif:'image/avif',bmp:'image/bmp',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',opus:'audio/ogg',webm:'audio/webm',flac:'audio/flac'}
 const time=n=>Number.isFinite(n)?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'0:00'
 const spec=(f,url)=>({url:url||fileUrl(f),taskFile:f.taskFile,name:f.name,kind:fileKind(f)})
-export async function saveFile(s,file) {
-  if(await s.call('download',spec(file))) s.toast('Файл сохранён')
-}
 const thumbUrl=f=>f.urlPreview||f.url_preview||f.mediaUrl?.preview?.[640]
 async function load(s,f,thumb) {
   const kind=fileKind(f)
@@ -149,7 +147,7 @@ function AudioFile({s,file,c,auto=false}) {
   const text=state.text||provided
   const [expanded,expand]=useState(true)
   const transcribable=!!(file.id&&(file.chatId||c?.chatId)&&!/^(?:false|0|N)$/i.test(file.isTranscribable??file.is_transcribable))
-  const voice=file.isVoiceNote||/\.m4a$/i.test(file.name)
+  const voice=voiceNote(file)
   const local=async()=>{
     if(s.closed||s.transcripts[key]?.localPending)return
     expand(true)
@@ -214,12 +212,14 @@ export function FileViewer({s,file,close,c,photos:items}) {
 }
 function MediaView({s,file,close,c,navigation}) {
   const kind=fileKind(file)
+  const [saving,wait]=useState(false)
+  async function save(){wait(true);try{await saveFile(s,file)}finally{wait(false)}}
   const {url,blob,text,bytes,error,retry}=useFile(s,file,kind!=='audio')
   const [failed,fail]=useState('')
   return <Modal title={file.name} close={close} className={'viewer '+kind} tools={<>
     {navigation}
     {kind==='image'&&<CopyPhotoButton original={()=>blob} disabled={!blob||!!failed}/>}
-    {kind!=='audio'&&<IconButton icon={Download} label="Скачать файл" onClick={()=>saveFile(s,file).catch(e=>fail(e.message))}/>}</>}>
+    {showDownload(file,kind)&&<IconButton icon={saving?LoaderCircle:Download} label="Скачать файл" disabled={saving} onClick={save}/>}</>}>
     {error||failed?<ErrorLine error={error||failed} retry={()=>{fail('');retry()}}/>:
       kind==='audio'?<AudioFile s={s} file={file} c={c} auto/>:
       bytes?<Spreadsheet bytes={bytes} name={file.name}/>:
@@ -257,7 +257,7 @@ function Thumbnail({s,file,open,onRatio}) {
 export function Attachment({s,file,c,photos,onRatio}) {
   const [view,open]=useState(false),[busy,wait]=useState(false)
   const kind=fileKind(file)
-  async function save(){wait(true);try{await saveFile(s,file)}catch(e){s.toast(e)}finally{wait(false)}}
+  async function save(){wait(true);try{await saveFile(s,file)}finally{wait(false)}}
   return <div className={'media-item '+kind} onDoubleClick={e=>e.stopPropagation()}>
     {kind==='audio'?<AudioFile s={s} file={file} c={c}/>:
       kind==='image'?<Thumbnail {...{s,file,onRatio}} open={()=>open(true)}/>:
@@ -266,7 +266,7 @@ export function Attachment({s,file,c,photos,onRatio}) {
         <span><strong>{file.name||'Вложение'}</strong>
           <small>{kind==='markdown'?'Markdown · ':kind==='sheet'?'Таблица · ':''}{file.size>0?(file.size>1048576?(file.size/1048576).toFixed(1)+' МБ':Math.ceil(file.size/1024)+' КБ'):kind?'Открыть':'Скачать файл'}</small></span>
       </button>}
-    {kind&&kind!=='audio'&&<IconButton label="Скачать файл" className="save-media" size={17} icon={Download} disabled={busy} onClick={save}/>}
+    {kind&&showDownload(file,kind)&&<IconButton label="Скачать файл" className="save-media" size={17} icon={Download} disabled={busy} onClick={save}/>}
     {view&&<FileViewer {...{s,file,c,photos}} close={()=>open(false)}/>}
   </div>
 }

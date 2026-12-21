@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {Resvg} from '@resvg/resvg-js'
+import {testDownloads} from './test-downloads.mjs'
 
 const profile=path.resolve('.test-profile','chat-'+Date.now())
 const dir=path.resolve('.impeccable/review')
@@ -59,6 +60,7 @@ const layout=async(checkPhotos=true)=>{
   }
 }
 try {
+  const checkDownload=await testDownloads(app,profile)
   // Capture Electron's clipboard payloads without overwriting the user's clipboard.
   await app.evaluate(({clipboard,ClipboardItem,nativeImage})=>{
     if(typeof clipboard.write!=='function')throw Error('Missing Electron clipboard.write')
@@ -120,6 +122,10 @@ try {
   await poster.locator('.copy-photo.copied').waitFor()
   assert.deepEqual(await app.evaluate(()=>globalThis.copiedSize),{width:840,height:490})
   assert.equal(await page.locator('.viewer.image').count(),0)
+  await poster.getByRole('button',{name:'Скачать файл'}).click()
+  await page.getByText('Файл скачан').waitFor()
+  await shot('download-chat')
+  await checkDownload(page,'Плакат.png')
   await photo(470,850,'История.png')
   await page.locator('.photo-bare .stamp').waitFor()
   await layout()
@@ -127,6 +133,10 @@ try {
   await click('Открыть История.png')
   await page.getByText('2 из 2',{exact:true}).waitFor()
   const viewer=page.getByRole('dialog')
+  await viewer.getByRole('button',{name:'Скачать файл'}).click()
+  await viewer.getByText('Файл скачан').waitFor()
+  await shot('download-viewer')
+  await checkDownload(viewer,'История.png')
   const copyImage=()=>viewer.getByRole('button',{name:'Скопировать изображение'}).click()
   await click('Увеличить')
   await shot('photo-copy-viewer')

@@ -42,7 +42,7 @@ try {
    ]
    if(restarted)for(const id of [77,78]){
      messages.push({id:id+126,author_id:17,date,params:{FILE_ID:[id]}})
-     files.push({id,name:'Запись.m4a',type:'audio',urlDownload:'/speech',isTranscribable:true})
+     files.push({id,name:id===78?'Голосовое.MP4':'Запись.m4a',type:id===78?'video':'audio',urlDownload:'/speech',isTranscribable:true})
    }
    ses.protocol.handle('https',async request=>{
      const url=new URL(request.url)
@@ -59,7 +59,7 @@ try {
      if(url.pathname==='/audio')return new Response(globalThis.clip,{headers:{'Content-Type':'audio/mp4'}})
      if(url.pathname==='/speech'){
        globalThis.sampleRequests=(globalThis.sampleRequests||0)+1
-       return new Response(globalThis.sample,{headers:{'Content-Type':'audio/mp4'}})
+       return new Response(globalThis.sample,{headers:{'Content-Type':'video/mp4'}})
      }
      const form=new URLSearchParams(await request.text())
      if(request.method!=='POST'||form.get('sessid')!=='test-only')return Response.json({error:'NO_AUTH_FOUND'})
@@ -185,7 +185,7 @@ try {
  await page.locator('[role="switch"][aria-checked="false"]').waitFor()
  await click('Закрыть')
  await shot('media-light')
- // Encode the model's speech sample as AAC/M4A in-memory, with no speakers or microphone.
+ // Encode the model's speech sample as AAC in an MP4 container, with no speakers or microphone.
  const wave=await fs.readFile(path.join('.tools',model,'test_wavs','0.wav'))
  const encoded=await page.evaluate(async data=>{
    const ctx=new AudioContext()
@@ -203,9 +203,11 @@ try {
  },wave.toString('base64'))
  await app.evaluate((_,data)=>{globalThis.sample=Buffer.from(data,'base64')},encoded)
  await event('messageChat',{chatId:41,dialogId:'chat41',message:{id:204,author_id:17,params:{FILE_ID:[78]},chatId:41},
-   files:[{id:78,name:'Голосовое.m4a',type:'audio',urlDownload:'/speech',isTranscribable:true}]})
+   files:[{id:78,name:'Голосовое.MP4',type:'video',urlDownload:'/speech',isTranscribable:true}]})
  const clip=page.locator('#msg-204')
  await clip.scrollIntoViewIfNeeded()
+ await clip.getByText('Голосовое сообщение').waitFor()
+ assert.equal(await clip.getByRole('button',{name:'Скачать файл'}).count(),0)
  await shot('voice-idle')
  await clip.getByRole('button',{name:'Воспроизвести'}).click()
  await clip.getByRole('button',{name:'Пауза'}).click()
@@ -270,7 +272,7 @@ try {
  assert.equal(actions.filter(x=>x==='im.v2.Disk.File.transcribe').length,2)
  assert(!actions.some(name=>name.startsWith('tasks.task.complete')||name.includes('notify.read')))
  assert.deepEqual(errors,[])
- console.log('Isolated media, AAC / M4A, speed and seek, portal transcript push and local Russian M4A recognition, photos, Markdown, reactions, notifications, pins and members passed.')
+ console.log('Isolated media, AAC / M4A / MP4, speed and seek, portal transcript push and local Russian MP4 recognition, photos, Markdown, reactions, notifications, pins and members passed.')
 } catch(e) {
  console.log((await page.locator('body').innerText()).slice(-660))
  console.log(await app.evaluate(()=>globalThis.actions))

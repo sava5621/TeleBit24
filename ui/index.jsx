@@ -10,6 +10,7 @@ import {Notices} from './extras'
 import './details.css'
 import './conversation.css'
 import {Workspace} from './store.mjs'
+import {DownloadNotices} from './downloads'
 
 const api=window.telebit24
 if(api.windows)document.documentElement.classList.add('windows')
@@ -136,6 +137,7 @@ function Shell({s,notify,leave,connect,updates,viewUpdates}) {
       </div>
     </div>}
     {s.notice&&<button role="alert" className="toast" onClick={()=>s.change({notice:''})}>{s.notice}<X size={15}/></button>}
+    {!!s.downloads?.length&&<DownloadNotices s={s}/>}
   </div>
 }
 function App() {

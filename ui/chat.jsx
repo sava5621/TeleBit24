@@ -1,7 +1,7 @@
 import {Fragment,useState,useRef,useEffect,useLayoutEffect,useMemo} from 'react'
 import {ArrowDown,ArrowLeft,Bell,BellOff,Check,CheckCheck,Maximize2,MessageCircle,Mic,LoaderCircle,Paperclip,Pin,Reply,Search,SendHorizontal,Smile,Users,X,SquarePen,CaseSensitive,Image as ImageIcon} from 'lucide-react'
 import {Attachment,VoiceRecorder,photoRatio} from './media'
-import {fileKind} from './features.mjs'
+import {fileKind,voiceNote} from './features.mjs'
 import {EmojiPicker,richEmoji} from './emoji'
 import {DraftField} from './draft'
 import {LinkPreview} from './links'
@@ -18,7 +18,7 @@ import {ChatPopup,FolderDialog,FolderTabs,muteLabel} from './folders'
 function preview(m){
   if(m?.text)return summary(m.text)
   const file=m?.attachments?.[0]
-  if(file?.isVoiceNote||/\.m4a$/i.test(file?.name))return 'Голосовое сообщение'
+  if(file&&voiceNote(file))return 'Голосовое сообщение'
   if(file&&fileKind(file)==='image')return m.attachments.length>1?'Фотографии':'Фотография'
   return file?.name||'Вложение'
 }

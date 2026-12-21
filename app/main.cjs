@@ -1,10 +1,11 @@
-const {app, BrowserWindow, ipcMain, session, Menu, Tray, Notification, shell, nativeImage, nativeTheme, powerMonitor, dialog, utilityProcess, clipboard, ClipboardItem, safeStorage} = require('electron')
+const {app, BrowserWindow, ipcMain, session, Menu, Tray, Notification, shell, nativeImage, nativeTheme, powerMonitor, utilityProcess, clipboard, ClipboardItem, safeStorage} = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const {Portal} = require('./portal.cjs')
 const {updater}=require('./updates.cjs')
 const {linkCache}=require('./link-cache.cjs')
 const {transcriptStore}=require('./transcripts.cjs')
+const {createDownloads}=require('./downloads.cjs')
 const {portalOrigin} = require('./transport.cjs')
 const APPID = 'TeleBit24.Bitrix24.Desktop'
 const root = path.join(__dirname,'..','out')
@@ -28,6 +29,7 @@ const publish = event=>{ if (main && !main.isDestroyed()) main.webContents.send(
 const updates=updater(app,prefs,savePrefs,publish)
 const previews=linkCache(path.join(app.getPath('userData'),'link-previews'),safeStorage)
 const transcripts=transcriptStore(path.join(app.getPath('userData'),'transcripts'),safeStorage)
+const downloads=createDownloads(app,shell)
 function show() {
   if (!main) return
   if (main.isMinimized()) main.restore()
@@ -49,6 +51,7 @@ function audioPermissions(ses) {
   })
 }
 function endPortal() {
+  downloads.clear()
   speechWorker?.kill()
   portal?.close()
   portal = null
@@ -319,6 +322,10 @@ async function action(name,p) {
       if (!isHTTPS(p.url)) throw Error('Разрешены только ссылки HTTPS')
       return shell.openExternal(p.url)
     case 'linkPreview': return previews.get(p.url,prefs.host||'',portal?.user.id||'demo',p.automatic===true)
+    case 'revealDownload': return downloads.reveal(p.id)
+    case 'downloadDemo':
+      if(portal||!(p.bytes instanceof Uint8Array)||p.bytes.length>20*1024*1024)throw Error('Вложение недоступно')
+      return downloads.save(new Response(p.bytes),p.name)
     case 'preview':
     case 'download': {
       if (!portal) throw Error('Войдите на портал')
@@ -344,13 +351,9 @@ async function action(name,p) {
           return new Uint8Array(content)
         } finally {clearTimeout(timer);cancel.abort()}
       }
-      const picked = await dialog.showSaveDialog(main,{defaultPath:path.basename(p.name||'Вложение')})
-      if (picked.canceled) return false
-      const response = await partition.fetch(url.href,{credentials:'include',signal:AbortSignal.timeout(120000)})
-      if (!response.ok || response.headers.get('content-type')?.includes('text/html')) throw Error('Нет доступа к файлу')
-      const {pipeline} = require('node:stream/promises')
-      await pipeline(response.body,fs.createWriteStream(picked.filePath))
-      return true
+      const response=await partition.fetch(url.href,{credentials:'include',signal:AbortSignal.timeout(120000)})
+        .catch(()=>{throw Error('Не удалось скачать файл. Проверьте подключение.')})
+      return downloads.save(response,p.name)
     }
     default:
       if (!portal) throw Error('Сначала войдите на портал')

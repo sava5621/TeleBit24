@@ -1,6 +1,6 @@
 import {_electron as electron} from 'playwright-core'
 import path from 'node:path'
-import fs from 'node:fs/promises'
+import {testDownloads} from './test-downloads.mjs'
 import assert from 'node:assert/strict'
 const profile=path.resolve('.test-profile','portal-'+Date.now())
 const app = await electron.launch({
@@ -12,9 +12,9 @@ const app = await electron.launch({
 try {
  const page=await app.firstWindow()
  page.setDefaultTimeout(7000)
- await app.evaluate(({session,dialog},filePath)=>{
+ const checkDownload=await testDownloads(app,profile)
+ await app.evaluate(({session})=>{
    const ses=session.fromPartition('persist:telebit24-bitrix')
-   dialog.showSaveDialog=async()=>({canceled:false,filePath})
    globalThis.mockRequests=[]
    globalThis.destinations=[]
    const when=new Date().toISOString()
@@ -48,7 +48,7 @@ try {
      }
      return Response.json(name in result?{result:result[name]}:{error:'UNEXPECTED_METHOD'})
    })
- },path.join(profile,'sample.pdf'))
+ })
  await page.locator('#host').fill('test-telebit24')
  await page.getByText('Войти в Битрикс24').click()
  await page.locator('.chat-row [aria-label="Прочитано"]').waitFor()
@@ -72,8 +72,12 @@ try {
  await page.getByRole('button',{name:'Задачи'}).click()
  await page.locator('.task-row').click()
  await page.getByText('Образец.pdf').click()
- await page.getByText('Файл сохранён').waitFor()
- assert.deepEqual(await fs.readFile(path.join(profile,'sample.pdf')),Buffer.from([37,80,68,70,0,254,255]))
+ const pdf=Buffer.from([37,80,68,70,0,254,255])
+ await page.getByText('Файл скачан').waitFor()
+ await page.screenshot({path:'.impeccable/review/download-light.png',animations:'disabled'})
+ await checkDownload(page,'Образец.pdf',pdf)
+ await page.getByText('Образец.pdf').click()
+ await checkDownload(page,'Образец (1).pdf',pdf)
  await page.getByText('Шаг один').waitFor()
  await page.locator('.task-thread').getByText('Обсудим задачу?').waitFor()
  await page.locator('.task-thread textarea').fill('Ответ по задаче')

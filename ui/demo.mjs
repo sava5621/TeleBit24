@@ -109,7 +109,10 @@ export function createDemo() {
         blob:new Blob([Uint8Array.from(atob(p.file.content),c=>c.charCodeAt(0))],{type:p.file.voice?(p.file.name.endsWith('m4a')?'audio/mp4':'audio/webm'):p.file.mime})}}
       case 'editMessage':
       case 'deleteMessage': return true
-      case 'download': throw Error('В деморежиме доступны только примеры вложений')
+      case 'download':
+        if(!p.blob)throw Error('В деморежиме доступны только примеры вложений')
+        return window.telebit24.call('downloadDemo',{name:p.name,bytes:new Uint8Array(await p.blob.arrayBuffer())})
+      case 'revealDownload': return window.telebit24.call(name,{id:p.id})
     }
   }}
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Workspace} from '../ui/store.mjs'
-import {fileKind,notice,taskUrl,localReaction,reactions,handleUpdate,ingest} from '../ui/features.mjs'
+import {fileKind,voiceNote,showDownload,notice,taskUrl,localReaction,reactions,handleUpdate,ingest} from '../ui/features.mjs'
 import {chat,message} from '../ui/model.mjs'
 import {Portal} from '../app/portal.cjs'
 
@@ -10,6 +10,25 @@ function state(t,call=async()=>({})){
   t.after(()=>s.dispose())
   return s
 }
+test('MP4 voice notes, unlabelled recordings and videos keep the appropriate controls',()=>{
+  for(const file of [
+    {name:'Голосовое.MP4',type:'video'},
+    {name:'clip.mp4',type:'video',is_voice_note:'Y',image:{width:50,height:50}},
+    {name:'note',mime_type:'audio/mp4; codecs=mp4a.40.2'},
+    {name:'note.mp4',type:'audio'},
+    {name:'voice-001.m4a'}
+  ]){
+    assert(voiceNote(file))
+    assert.equal(fileKind(file),'audio')
+    assert.equal(showDownload(file,fileKind(file)),false)
+  }
+  const ambiguous={name:'001.MP4',type:'video',isVoiceNote:'N'}
+  assert.equal(fileKind(ambiguous),'audio')
+  assert(showDownload(ambiguous,fileKind(ambiguous)))
+  assert.equal(fileKind({...ambiguous,video:{width:640,height:480}}),'')
+  assert.equal(fileKind({...ambiguous,size:50*1024*1024}),'')
+  assert.equal(fileKind({name:'image.png',isVoiceNote:'N'}),'image')
+})
 test('Media formats and transcript attached to an individual message',()=>{
   assert.equal(fileKind({name:'Voice.M4A'}),'audio')
   assert.equal(fileKind({name:'Описание.MARKDOWN'}),'markdown')
