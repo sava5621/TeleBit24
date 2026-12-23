@@ -82,10 +82,10 @@ export function Linked({text,s}) {
     return <span key={i}><a href={url} onClick={e=>{e.preventDefault();follow(s,url)}}>{id?'Задача №'+id:url}</a>{part.slice(url.length)}</span>
   })
 }
-export function Modal({title,close,children,tools,className=''}) {
+export function Modal({title,close,children,tools,className='',style}) {
   const ref=useRef()
   useLayoutEffect(()=>{const el=ref.current;el.showModal();return ()=>el.close()},[])
-  return <dialog className={'panel-dialog '+className} aria-label={title} ref={ref} onCancel={e=>{e.preventDefault();close()}}
+  return <dialog className={'panel-dialog '+className} style={style} aria-label={title} ref={ref} onCancel={e=>{e.preventDefault();close()}}
     onClick={e=>{e.stopPropagation();if(e.target===ref.current)close()}} onDoubleClick={e=>e.stopPropagation()}>
     <div className="panel-content">
       <header><strong className="ellipsis" title={title}>{title}</strong><div className="grow"/>{tools}

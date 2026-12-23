@@ -71,7 +71,10 @@ try {
        return Response.json({result:match})
      }
      const task={id:'555',responsibleId:18,createdBy:17,title:'Подготовить каталог',changedDate:date,status:2}
-     if(name==='im.v2.File.upload')globalThis.clip=Uint8Array.from(atob(form.get('fields[content]')),x=>x.charCodeAt(0))
+     if(name==='im.v2.File.upload'){
+       if(globalThis.rejectClip)return Response.json({error:'UPLOAD_DENIED',error_description:'Отказ тестового сервера'})
+       globalThis.clip=Uint8Array.from(atob(form.get('fields[content]')),x=>x.charCodeAt(0))
+     }
      const result={
        'user.current':{ID:17,NAME:'Демо Автор'},
        'pull.config.get':{server:{server_enabled:false}},
@@ -148,14 +151,17 @@ try {
  await page.locator('#msg-202 .rx-bar [aria-pressed=true]').waitFor({state:'detached'})
  await click('Записать голосовое')
  await page.locator('.record-label').getByText(/0:01/).waitFor()
- await click('Остановить запись')
+ await click('Остановить и прослушать')
+ await page.locator('.recording').getByRole('button',{name:'Пауза'}).click()
+ await shot('recorded')
  await click('Отменить запись')
  await click('Записать голосовое')
  await page.locator('.record-label').getByText(/0:01/).waitFor()
- await click('Остановить запись')
- await click('Воспроизвести')
- await click('Пауза')
- await shot('recorded')
+ await page.keyboard.press('Escape')
+ await click('Записать голосовое')
+ await page.locator('.record-label').getByText(/0:01/).waitFor()
+ await shot('recording-direct')
+ assert.equal(await app.evaluate(()=>globalThis.clip),null)
  await click('Отправить голосовое')
  await page.locator('#msg-203').waitFor()
  const magic=await app.evaluate(()=>String.fromCharCode(...globalThis.clip.subarray(4,8)))
@@ -258,6 +264,20 @@ try {
  await page.getByRole('menuitem',{name:'Удалить'}).click()
  await page.getByRole('dialog').getByRole('button',{name:'Удалить',exact:true}).click()
  await own.getByText('Сообщение удалено').waitFor()
+ // The portal sometimes sends no voice flag and no dimensions.
+ await event('messageChat',{chatId:41,dialogId:'chat41',message:{id:208,author_id:17,params:{FILE_ID:[88]},chatId:41},
+   files:[{id:88,name:'001.mp4',type:'video',urlDownload:'/audio'}]})
+ await page.getByRole('button',{name:'Смотреть видео 001.mp4'}).click()
+ await page.locator('dialog.viewer.audio audio').waitFor({state:'attached'})
+ await page.locator('dialog.viewer.audio').getByRole('button',{name:'Пауза'}).click()
+ await page.keyboard.press('Escape')
+ await app.evaluate(()=>{globalThis.rejectClip=true})
+ await click('Записать голосовое')
+ await page.locator('.record-label').getByText(/0:01/).waitFor()
+ await page.keyboard.press('Enter')
+ await page.locator('.recording').getByRole('button',{name:'Воспроизвести'}).waitFor()
+ assert(await page.getByRole('button',{name:'Отправить голосовое'}).isEnabled())
+ await click('Отменить запись')
  await click('Уведомления')
  await page.getByRole('link',{name:'Задача №555'}).waitFor()
  await shot('notices')
@@ -268,7 +288,8 @@ try {
  await page.getByRole('link',{name:'Задача №556'}).waitFor()
  const actions=await app.evaluate(()=>globalThis.actions)
  for(const name of ['im.message.update','im.message.delete'])assert.equal(actions.filter(x=>x===name).length,1,name)
- for(const name of ['im.v2.File.upload','im.v2.Chat.Message.Reaction.add','im.v2.Chat.Message.Reaction.delete','im.v2.Chat.Message.list','im.v2.Chat.Pin.tail','im.notify.get'])assert.equal(actions.filter(x=>x===name).length,1,name)
+ assert.equal(actions.filter(x=>x==='im.v2.File.upload').length,2)
+ for(const name of ['im.v2.Chat.Message.Reaction.add','im.v2.Chat.Message.Reaction.delete','im.v2.Chat.Message.list','im.v2.Chat.Pin.tail','im.notify.get'])assert.equal(actions.filter(x=>x===name).length,1,name)
  assert.equal(actions.filter(x=>x==='im.v2.Disk.File.transcribe').length,2)
  assert(!actions.some(name=>name.startsWith('tasks.task.complete')||name.includes('notify.read')))
  assert.deepEqual(errors,[])

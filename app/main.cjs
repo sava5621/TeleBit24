@@ -6,6 +6,9 @@ const {updater}=require('./updates.cjs')
 const {linkCache}=require('./link-cache.cjs')
 const {transcriptStore}=require('./transcripts.cjs')
 const {createDownloads}=require('./downloads.cjs')
+const {videoStreams}=require('./video.cjs')
+const {protocol}=require('electron')
+protocol.registerSchemesAsPrivileged([{scheme:'telebit-video',privileges:{standard:true,secure:true,stream:true}}])
 const {portalOrigin} = require('./transport.cjs')
 const APPID = 'TeleBit24.Bitrix24.Desktop'
 const root = path.join(__dirname,'..','out')
@@ -30,6 +33,7 @@ const updates=updater(app,prefs,savePrefs,publish)
 const previews=linkCache(path.join(app.getPath('userData'),'link-previews'),safeStorage)
 const transcripts=transcriptStore(path.join(app.getPath('userData'),'transcripts'),safeStorage)
 const downloads=createDownloads(app,shell)
+const videos=videoStreams((url,options)=>partition.fetch(url,options))
 function show() {
   if (!main) return
   if (main.isMinimized()) main.restore()
@@ -43,15 +47,16 @@ function denyPermissions(ses) {
   ses.setPermissionRequestHandler((wc,permission,done)=>done(false))
   ses.setPermissionCheckHandler(()=>false)
 }
-function audioPermissions(ses) {
-  const allowed=(wc,type)=>type==='media' && wc && wc===main?.webContents && wc.getURL().startsWith('file:') && main.isVisible()
-  ses.setPermissionCheckHandler((wc,type,origin,d)=>!!allowed(wc,type) && d.mediaType==='audio')
+function mediaPermissions(ses) {
+  const local=wc=>!!(wc&&wc===main?.webContents&&wc.getURL().startsWith('file:')&&main.isVisible())
+  ses.setPermissionCheckHandler((wc,type,origin,d)=>local(wc)&&(type==='fullscreen'||type==='media'&&d.mediaType==='audio'))
   ses.setPermissionRequestHandler((wc,type,done,d)=>{
-    done(!!allowed(wc,type) && d.isMainFrame!==false && d.mediaTypes?.length===1 && d.mediaTypes[0]==='audio')
+    done(local(wc)&&d.isMainFrame!==false&&(type==='fullscreen'||type==='media'&&d.mediaTypes?.length===1&&d.mediaTypes[0]==='audio'))
   })
 }
 function endPortal() {
   downloads.clear()
+  videos.clear()
   speechWorker?.kill()
   portal?.close()
   portal = null
@@ -326,17 +331,23 @@ async function action(name,p) {
     case 'downloadDemo':
       if(portal||!(p.bytes instanceof Uint8Array)||p.bytes.length>20*1024*1024)throw Error('Вложение недоступно')
       return downloads.save(new Response(p.bytes),p.name)
+    case 'closeVideo': return videos.close(p.src)
+    case 'openVideo':
     case 'preview':
     case 'download': {
-      if (!portal) throw Error('Войдите на портал')
-      const url = new URL(p.taskFile ? await portal.fileLocation(p.taskFile) : p.url,portal.origin)
+      const current=portal
+      if (!current) throw Error('Войдите на портал')
+      const url = new URL(p.taskFile ? await current.fileLocation(p.taskFile) : p.url,current.origin)
+      if(current!==portal)throw Error('Сеанс завершён')
       if (!isHTTPS(url.href)||url.origin!==portal.origin) throw Error('Ссылка на файл ведёт за пределы портала')
+      if(name==='openVideo')return videos.open(url.href,p.name)
       if (name==='preview') {
-        const max=(p.kind==='markdown'?2:p.kind==='sheet'?12:p.kind==='image'?24:48)*1024*1024
+        const max=(p.kind==='markdown'||p.kind==='poster'?2:p.kind==='sheet'?12:p.kind==='image'?24:48)*1024*1024
         const cancel=new AbortController()
         const timer=setTimeout(()=>cancel.abort(),60000)
         try {
           const response=await partition.fetch(url.href,{credentials:'include',signal:cancel.signal})
+          if(p.kind==='poster'&&!/^image\/(?:png|webp|jpeg|gif|avif)\b/i.test(response.headers.get('content-type')))throw Error('Нет обложки')
           if (!response.ok || !response.body || /text\/html|application\/json/i.test(response.headers.get('content-type'))) throw Error('Нет доступа к файлу')
           let size=0
           const chunks=[]
@@ -364,6 +375,7 @@ function createMain() {
   nativeTheme.themeSource = prefs.theme==='light'?'light':'dark'
   Menu.setApplicationMenu(null)
   partition = session.fromPartition('persist:telebit24-bitrix')
+  session.defaultSession.protocol.handle('telebit-video',videos.handle)
   denyPermissions(partition)
   // Only the isolated sign-in session talks to the portal. Avatar requests are
   // the sole remote resources in the local renderer.
@@ -372,7 +384,7 @@ function createMain() {
     const trusted=portal && (url.origin===portal.origin||/(^|\.)(bitrix24\.(ru|com|by|kz|eu|de|pl|in|fr|es|it|ae|vn|cn|jp)|bitrix24public\.com|bitrix\.info|1c-bitrix\.ru)$/.test(url.hostname))
     done({cancel:!(details.resourceType==='image'&&trusted&&isHTTPS(url.href))})
   })
-  audioPermissions(session.defaultSession)
+  mediaPermissions(session.defaultSession)
   const spelling=session.defaultSession
   spelling.setSpellCheckerEnabled(true)
   if(process.platform!=='darwin'){
@@ -393,6 +405,8 @@ function createMain() {
       relaunchCommand:'"'+process.execPath+'"',relaunchDisplayName:'TeleBit24'})
   }
   main.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  main.webContents.on('did-start-navigation',e=>{if(e.isMainFrame&&!e.isSameDocument)videos.clear()})
+  main.webContents.on('render-process-gone',videos.clear)
   main.webContents.on('will-navigate',e=>e.preventDefault())
   main.once('ready-to-show',show)
   main.on('close',e=>{

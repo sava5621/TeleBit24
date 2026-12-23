@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,useMemo} from 'react'
-import {ChevronLeft,ChevronRight,Download,FileText,Image as ImageIcon,LoaderCircle,Mic,Pause,Play,Square,SendHorizontal,Trash2,X} from 'lucide-react'
+import {ChevronLeft,ChevronRight,Download,FileText,Image as ImageIcon,LoaderCircle,Mic,Pause,Play,Headphones,SendHorizontal,Trash2,X} from 'lucide-react'
 import {Marked} from 'marked'
 import DOMPurify from 'dompurify'
 import {fileKind,fileUrl,getTranscript,voiceNote,showDownload} from './features.mjs'
@@ -8,6 +8,7 @@ import {plain} from './model.mjs'
 import {Spreadsheet} from './sheet'
 import {CopyPhotoButton,PhotoViewport} from './photo'
 import {saveFile} from './downloads'
+import {VideoPlayer,VideoTile} from './video'
 
 const mime={jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',png:'image/png',gif:'image/gif',avif:'image/avif',bmp:'image/bmp',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',opus:'audio/ogg',webm:'audio/webm',flac:'audio/flac'}
 const time=n=>Number.isFinite(n)?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'0:00'
@@ -111,7 +112,7 @@ function Player({url,source,auto=false,stopOnError}) {
   },[source,length])
   return <div className="voice-player">
     <audio ref={audio} src={url} preload="metadata" onError={stopOnError}
-      onPlay={e=>{document.querySelectorAll('audio').forEach(el=>{if(el!==e.target)el.pause()});show(true)}}
+      onPlay={e=>{document.querySelectorAll('audio,video').forEach(el=>{if(el!==e.target)el.pause()});show(true)}}
       onPause={()=>show(false)} onEnded={()=>{seek(0);show(false)}}
       onDurationChange={e=>{if(isFinite(e.target.duration))duration(e.target.duration)}}
       onTimeUpdate={e=>seek(e.target.currentTime)}/>
@@ -211,17 +212,20 @@ export function FileViewer({s,file,close,c,photos:items}) {
   </>}/>
 }
 function MediaView({s,file,close,c,navigation}) {
-  const kind=fileKind(file)
+  const [audioOnly,asAudio]=useState(false)
+  const [aspect,setAspect]=useState(()=>photoRatio(file.video||file)||16/9)
+  const kind=audioOnly?'audio':fileKind(file)
   const [saving,wait]=useState(false)
   async function save(){wait(true);try{await saveFile(s,file)}finally{wait(false)}}
-  const {url,blob,text,bytes,error,retry}=useFile(s,file,kind!=='audio')
+  const {url,blob,text,bytes,error,retry}=useFile(s,file,kind!=='audio'&&kind!=='video')
   const [failed,fail]=useState('')
-  return <Modal title={file.name} close={close} className={'viewer '+kind} tools={<>
+  return <Modal title={file.name} close={close} className={'viewer '+kind} style={kind==='video'?{'--frame':aspect}:undefined} tools={<>
     {navigation}
     {kind==='image'&&<CopyPhotoButton original={()=>blob} disabled={!blob||!!failed}/>}
-    {showDownload(file,kind)&&<IconButton icon={saving?LoaderCircle:Download} label="Скачать файл" disabled={saving} onClick={save}/>}</>}>
+    {(audioOnly||showDownload(file,kind))&&<IconButton icon={saving?LoaderCircle:Download} label="Скачать файл" disabled={saving} onClick={save}/>}</>}>
     {error||failed?<ErrorLine error={error||failed} retry={()=>{fail('');retry()}}/>:
-      kind==='audio'?<AudioFile s={s} file={file} c={c} auto/>:
+      kind==='video'?<VideoPlayer {...{s,file,asAudio,setAspect}}/>:
+      kind==='audio'?<AudioFile s={s} file={audioOnly?{...file,isVoiceNote:true}:file} c={c} auto/>:
       bytes?<Spreadsheet bytes={bytes} name={file.name}/>:
       url?<PhotoViewport key={url} url={url} name={file.name} fail={fail}/>:
       text!==undefined?<Markdown {...{s,text,close}}/>:<Busy/>}
@@ -260,6 +264,7 @@ export function Attachment({s,file,c,photos,onRatio}) {
   async function save(){wait(true);try{await saveFile(s,file)}finally{wait(false)}}
   return <div className={'media-item '+kind} onDoubleClick={e=>e.stopPropagation()}>
     {kind==='audio'?<AudioFile s={s} file={file} c={c}/>:
+      kind==='video'?<VideoTile {...{s,file}} open={()=>open(true)}/>:
       kind==='image'?<Thumbnail {...{s,file,onRatio}} open={()=>open(true)}/>:
       <button disabled={busy} className="attachment" onClick={kind?()=>open(true):save} title={kind?'Открыть документ':'Сохранить файл'}>
         <i>{busy?<LoaderCircle className="spin"/>:<FileText size={23}/>}</i>
@@ -272,14 +277,28 @@ export function Attachment({s,file,c,photos,onRatio}) {
 }
 export function VoiceRecorder({s,id,close,toEnd}) {
   const [stage,set]=useState('asking'),[elapsed,tick]=useState(0),[url,source]=useState(''),[failure,fail]=useState('')
-  const recording=useRef(),clip=useRef()
+  const recording=useRef(),clip=useRef(),row=useRef(),next=useRef('preview'),sending=useRef(false)
   const previewSource=useMemo(()=>voiceSource(async()=>clip.current),[])
+  function finish(action){
+    if(recording.current?.state!=='recording')return
+    next.current=action
+    set(action==='send'?'sending':'stopping')
+    recording.current.stop()
+  }
+  function requestSend(){
+    if(stage==='recording')finish('send')
+    else if(stage==='ready')send()
+  }
   useEffect(()=>{
+    row.current.focus({preventScroll:true})
+    document.querySelectorAll('audio,video').forEach(el=>el.pause())
     let stale=false,timer,stream,preview
     const release=()=>{clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())}
     const stop=()=>{if(recording.current?.state==='recording')recording.current.stop();release()}
     const visibility=()=>{if(document.hidden)stop()}
-    const key=e=>{if(e.key==='Escape'&&!clip.current)close()}
+    const key=e=>{
+      if(e.key==='Escape'&&!sending.current&&next.current!=='send'&&!document.querySelector('dialog[open]'))close()
+    }
     async function begin(){
       try{
         stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false})
@@ -288,15 +307,17 @@ export function VoiceRecorder({s,id,close,toEnd}) {
         const recorder=recording.current=new MediaRecorder(stream,{mimeType:type,audioBitsPerSecond:96000})
         const parts=[]
         recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data)}
-        recorder.onerror=()=>{release();if(!stale){fail('Не удалось записать звук');set('error')}}
+        recorder.onerror=()=>{recorder.onstop=null;next.current='preview';release();if(!stale){fail('Не удалось записать звук');set('error')}}
         recorder.onstop=()=>{
           release()
           if(stale)return
           const blob=new Blob(parts,{type:recorder.mimeType||type})
-          if(!blob.size||blob.size>20*1024*1024){fail('Запись пуста или превышает 20 МБ');set('error');return}
+          if(!blob.size||blob.size>20*1024*1024){next.current='preview';fail('Запись пуста или превышает 20 МБ');set('error');return}
           clip.current=blob
           preview=URL.createObjectURL(blob)
-          source(preview);set('ready')
+          source(preview)
+          if(next.current==='send')send()
+          else set('ready')
         }
         recorder.start()
         const start=Date.now()
@@ -310,7 +331,9 @@ export function VoiceRecorder({s,id,close,toEnd}) {
     return ()=>{stale=true;stop();if(preview)URL.revokeObjectURL(preview);document.removeEventListener('visibilitychange',visibility);document.removeEventListener('keydown',key)}
   },[])
   async function send(){
-    if(stage!=='ready'||!clip.current)return
+    if(!clip.current||sending.current)return
+    sending.current=true
+    row.current?.querySelector('audio')?.pause()
     set('sending')
     try{
       const data=clip.current
@@ -318,13 +341,16 @@ export function VoiceRecorder({s,id,close,toEnd}) {
         reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=()=>no(Error('Не удалось прочитать запись'));reader.readAsDataURL(data)})
       await s.send(id,'',{name:'voice-'+Date.now()+(data.type.includes('mp4')?'.m4a':'.webm'),content,size:data.size,voice:true})
       close();toEnd()
-    }catch(e){set('ready');s.toast(e)}
+    }catch(e){sending.current=false;next.current='preview';set('ready');s.toast(e)}
   }
-  return <div className="recording composer-line">
+  return <div className="recording composer-line" ref={row} tabIndex={-1} onKeyDown={e=>{
+    if(e.key==='Enter'&&e.target===row.current&&!e.repeat){e.preventDefault();requestSend()}
+  }}>
     <IconButton label="Отменить запись" disabled={stage==='sending'} icon={url?Trash2:X} onClick={close}/>
-    {failure?<span className="red grow">{failure}</span>:url?<Player url={url} source={previewSource} stopOnError={()=>fail('Не удалось проверить запись')}/>:
-      <div className="record-label grow"><Mic size={19}/>{stage==='asking'?'Подключаю микрофон…':'Запись · '+time(elapsed)}</div>}
-    {stage==='recording'&&<IconButton className="red" icon={Square} label="Остановить запись" onClick={()=>recording.current.stop()}/>}
-    {url&&!failure&&<IconButton icon={stage==='sending'?LoaderCircle:SendHorizontal} className="send" disabled={stage!=='ready'} label="Отправить голосовое" onClick={send}/>}
+    {failure?<span className="red grow">{failure}</span>:stage==='ready'?<Player url={url} source={previewSource} auto={next.current==='listen'} stopOnError={()=>fail('Не удалось проверить запись')}/>:
+      <div className="record-label grow"><Mic size={19}/>{stage==='asking'?'Подключаю микрофон…':stage==='sending'?'Отправка…':'Запись · '+time(elapsed)}</div>}
+    {stage==='recording'&&<IconButton icon={Headphones} label="Остановить и прослушать" onClick={()=>finish('listen')}/>}
+    {!failure&&stage!=='asking'&&<IconButton icon={stage==='sending'?LoaderCircle:SendHorizontal} className={stage==='sending'?'spin':'send'}
+      size={24} disabled={stage!=='recording'&&stage!=='ready'} label="Отправить голосовое" title="Отправить голосовое (Enter)" onClick={requestSend}/>}
   </div>
 }

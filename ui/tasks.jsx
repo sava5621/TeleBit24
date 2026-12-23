@@ -1,7 +1,7 @@
 import {useEffect,useState,useRef} from 'react'
 import {Thread} from './chat'
 import {PickPeople} from './people'
-import {Columns3,ArrowLeft} from 'lucide-react'
+import {Columns3,ArrowLeft,Film} from 'lucide-react'
 import './task-layout.css'
 import {Check,Circle,CircleCheckBig,CircleUserRound,CalendarDays,Flag,Plus,Pencil,RotateCcw,UserRound,X,FolderClosed,Users,Eye,Clock3,History,Paperclip,Download,FileText,FileSpreadsheet,FileImage,FileArchive,File,LoaderCircle,ListChecks,Tag,AudioLines} from 'lucide-react'
 import {Avatar,Busy,ErrorLine,IconButton,SearchBox,PersonRow,Linked,clock,shortDate,day,dateTitle,usePeople} from './common'
@@ -173,7 +173,7 @@ function FileRow({s,file,fromChat=false}) {
   const [busy,wait]=useState(false)
   const name=file.name||'Вложение'
   const type=name.split('.').pop().toLowerCase()
-  const Icon=kind==='audio'?AudioLines:kind==='sheet'?FileSpreadsheet:/^(png|jpg|webp|jpeg|gif|svg)$/.test(type)?FileImage:
+  const Icon=kind==='video'?Film:kind==='audio'?AudioLines:kind==='sheet'?FileSpreadsheet:/^(png|jpg|webp|jpeg|gif|svg)$/.test(type)?FileImage:
     /^(pdf|txt|docx?|rtf)$/.test(type)?FileText:/^(zip|rar|7z)$/.test(type)?FileArchive:File
   const size=file.size>0 ? (file.size>=1048576?(file.size/1048576).toFixed(1)+' МБ':Math.ceil(file.size/1024)+' КБ'):''
   async function save(){

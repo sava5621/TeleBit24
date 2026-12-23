@@ -120,7 +120,8 @@ nav .nav-notices span{font-size:11px}
 .voice-player .rate:hover,.transcript-btn:hover:not(:disabled){background:color-mix(in srgb,currentColor 22%,transparent)}
 .transcript-btn[aria-expanded=true]{background:light-dark(#217dbb,#68bdf6);color:light-dark(white,#122838)}
 .transcript-btn[aria-expanded=true]:hover:not(:disabled){background:light-dark(#146496,#8bcefb)}
-.recording{align-items:center}
+.composer-line.recording{align-items:center;outline:none}
+.recording .send{color:var(--blue)}
 .record-label{color:var(--red);font-variant-numeric:tabular-nums;gap:8px;font-weight:600}
 .transcript-error{display:block;color:var(--muted);font-size:13px;margin-top:4px}
 .mine .voice-player small,.mine .transcript-error{color:light-dark(#426950,#c2d7ee)}

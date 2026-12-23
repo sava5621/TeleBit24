@@ -31,22 +31,22 @@ export function localReaction(current,name,me,remove,user=me) {
 }
 const extension=f=>String(f.extension||f.name?.split('.').pop()||'').trim().replace(/^\./,'').toLowerCase()
 const mediaType=f=>String(f.mimeType||f.mime_type||f.contentType||f.type||'').split(';')[0].trim().toLowerCase()
-const isMp4=f=>extension(f)==='mp4'||/^(audio|video)\/mp4$/.test(mediaType(f))
+const videoExt=/^(mp4|m4v|mov|webm|mkv|ogv|avi|mpg|mpeg|3gp|3g2|ts|m2ts|wmv|flv)$/
+const hasFrame=file=>[file,file.video,file.image].some(v=>v?.width>0&&v?.height>0)
 export function voiceNote(f){
   if([true,1,'1','Y','true'].includes(f.isVoiceNote??f.is_voice_note)||extension(f)==='m4a')return true
-  if(!isMp4(f))return false
-  return f.type==='audio'||mediaType(f)==='audio/mp4'||/^(voice|audio|голос|аудио)/i.test(f.name||'')
+  if(!/^(mp4|webm)$/.test(extension(f))&&!/^(audio|video)\/(mp4|webm)$/.test(mediaType(f)))return false
+  return f.type==='audio'||mediaType(f).startsWith('audio/')||(!hasFrame(f)&&/^(voice|audio|голос|аудио)/i.test(f.name||''))
 }
-// A portal can label an audio-only MP4 as video. Keep the original downloadable when ambiguous.
-const audioLimit=48*1024*1024
-export const showDownload=(f,kind)=>kind!=='audio'||f.size>audioLimit||(isMp4(f)&&!voiceNote(f))
+export const showDownload=(f,kind)=>kind!=='audio'||f.size>48*1024*1024
 export function fileKind(file) {
   const ext=extension(file)
   if (/^(jpg|jpeg|png|gif|webp|bmp|avif|jfif)$/.test(ext)||file.type==='image'&&ext!=='svg') return 'image'
   if (/^(md|mdown|markdown|mkd)$/.test(ext)) return 'markdown'
   if (/^(xls|xlsx|xlsm|xlsb|ods|csv|tsv)$/.test(ext)) return 'sheet'
-  if (/^(aac|ogg|mp3|wav|opus|webm|flac)$/.test(ext)||file.type==='audio'||voiceNote(file)) return 'audio'
-  if (isMp4(file)&&![file,file.video,file.image].some(v=>v?.width>0&&v?.height>0)&&!(file.size>audioLimit)) return 'audio'
+  if (voiceNote(file)||file.type==='audio'||mediaType(file).startsWith('audio/')) return 'audio'
+  if (videoExt.test(ext)||file.type==='video'||mediaType(file).startsWith('video/'))return 'video'
+  if (/^(aac|ogg|mp3|wav|opus|flac)$/.test(ext)) return 'audio'
   return ''
 }
 export const fileUrl=f=>f.urlDownload||f.url_download||f.downloadUrl||f.urlShow||f.url_show||f.viewerAttrs?.src

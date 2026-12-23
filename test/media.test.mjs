@@ -23,10 +23,15 @@ test('MP4 voice notes, unlabelled recordings and videos keep the appropriate con
     assert.equal(showDownload(file,fileKind(file)),false)
   }
   const ambiguous={name:'001.MP4',type:'video',isVoiceNote:'N'}
-  assert.equal(fileKind(ambiguous),'audio')
+  assert.equal(fileKind(ambiguous),'video')
   assert(showDownload(ambiguous,fileKind(ambiguous)))
-  assert.equal(fileKind({...ambiguous,video:{width:640,height:480}}),'')
-  assert.equal(fileKind({...ambiguous,size:50*1024*1024}),'')
+  assert.equal(fileKind({...ambiguous,video:{width:640,height:480}}),'video')
+  assert.equal(fileKind({...ambiguous,size:50*1024*1024}),'video')
+  for(const name of ['test.webm','Пример.MOV','test.mkv','Тест.mp4','test.M4V','clip.ogv'])
+    assert.equal(fileKind({name}),'video')
+  assert.equal(fileKind({type:'video',name:'clip'}),'video')
+  assert.equal(fileKind({name:'clip',mimeType:'video/webm'}),'video')
+  assert.equal(fileKind({name:'voice-12.webm'}),'audio')
   assert.equal(fileKind({name:'image.png',isVoiceNote:'N'}),'image')
 })
 test('Media formats and transcript attached to an individual message',()=>{
