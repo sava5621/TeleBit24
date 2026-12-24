@@ -5,7 +5,7 @@ import {fileKind,voiceNote} from './features.mjs'
 import {EmojiPicker,richEmoji} from './emoji'
 import {DraftField} from './draft'
 import {LinkPreview} from './links'
-import {MessageMenu,DeleteMessage} from './message-actions'
+import {MessageMenu,DeleteMessage,ForwardMessage} from './message-actions'
 import {NewGroup} from './people'
 import {ChatMarkdown,FormatBar} from './markdown'
 import {formatSelection,openFence,summary} from './format.mjs'
@@ -101,7 +101,7 @@ function Bubble({s,c,m,prev,next,original,reply,searching,photos,context}) {
   const images=m.attachments.filter(isPhoto),other=m.attachments.filter(f=>!isPhoto(f))
   const count=images.length,ratio=count===1?(aspect||photoRatio(images[0])||1.5):1.4
   const bare=count&&!other.length&&!m.text?.trim()&&!Object.keys(s.reactions[m.id]||{}).length
-  const bigEmoji=!m.attachments.length&&!m.reply&&standaloneEmoji.test(m.text.trim())
+  const bigEmoji=!m.attachments.length&&!m.reply&&!m.forwardedBy&&standaloneEmoji.test(m.text.trim())
   const sender=!mine&&c.group&&first
   if ((!m.author||m.system)&&!m.attachments.length) return <div className="date" id={'msg-'+m.id}><span><Linked s={s} text={m.text||'Системное сообщение'}/></span></div>
   return <div className={'bubble-row '+(mine?'mine ':'')+(first?'first ':'')+(last?'last':'')} id={'msg-'+m.id}>
@@ -117,6 +117,7 @@ function Bubble({s,c,m,prev,next,original,reply,searching,photos,context}) {
       }}
       style={count?{'--ratio':ratio}:undefined} onDoubleClick={e=>{if(!m.deleted&&!e.target.closest('button,a,code')&&!window.getSelection()?.toString())reply(m)}}>
       {sender&&<div className="author" data-shade={Number(m.author)%6}>{author.name}</div>}
+      {m.forwardedBy&&<div className="forward-origin">Переслано от {s.users[m.forwardedBy]?.name||'участника '+m.forwardedBy}</div>}
       {m.reply>0 && <button className="quote" disabled={!original||searching} onClick={()=>document.getElementById('msg-'+m.reply)?.scrollIntoView({block:'center',behavior:'smooth'})}>
         <strong>{s.users[original?.author]?.name||'Ответ'}</strong><span className="ellipsis">{original?preview(original):'Сообщение #'+m.reply}</span>
       </button>}
@@ -254,6 +255,7 @@ export function Thread({s,c,taskId}) {
   const id=c.id, container=useRef(), before=useRef()
   const [members,showMembers]=useState(false)
   const [menu,context]=useState(null),[editing,setEditing]=useState(null),[deleting,remove]=useState(null)
+  const [forwarding,forward]=useState(null)
   const [recording,record]=useState(false)
   const [reply,respond]=useState(null), [search,setSearch]=useState(null), [hits,setHits]=useState(null)
   const [waiting,wait]=useState(false), [down,showDown]=useState(false)
@@ -340,7 +342,8 @@ export function Thread({s,c,taskId}) {
       </div>
       {down&&<IconButton className="go-down" label="К последним сообщениям" icon={ArrowDown} onClick={toEnd}/>}
     </div>
-    {menu&&!menu.m.deleted&&<MessageMenu {...{s,menu,remove}} reply={answer} edit={startEdit} close={()=>context(null)}/>}
+    {menu&&!menu.m.deleted&&<MessageMenu {...{s,menu,remove,forward}} reply={answer} edit={startEdit} close={()=>context(null)}/>}
+    {forwarding&&<ForwardMessage {...{s,id}} m={forwarding} close={()=>forward(null)}/>}
     {deleting&&<DeleteMessage {...{s,id}} m={deleting} close={()=>remove(null)} removed={()=>{
       if(editing?.m.id===deleting.id)setEditing(null)
       if(reply?.id===deleting.id)respond(null)

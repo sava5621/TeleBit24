@@ -21,6 +21,7 @@ try {
    globalThis.destinations=[]
    const when=new Date().toISOString()
    globalThis.videoRequests=[]
+   globalThis.forwarded=[]
    const task={id:'555',responsibleId:20,createdBy:17,title:'Тестовая задача',deadline:when,changedDate:when,status:2,ufTaskWebdavFiles:['101','102'],chatId:13}
    ses.protocol.handle('https',async request=>{
      const url=new URL(request.url)
@@ -40,12 +41,29 @@ try {
      if(request.method!=='POST'||form.get('sessid')!=='test-only') return Response.json({error:'NO_AUTH_FOUND'})
      const name=url.pathname.slice(6,-5)
      globalThis.mockRequests.push(name)
+     if(name==='batch'&&form.has('cmd[matches]')){
+       const cmd=new URLSearchParams(form.get('cmd[matches]').split('?')[1])
+       if(cmd.get('filter[TITLE]')!=='Смета'||cmd.has('filter[RESPONSIBLE_ID]'))return Response.json({error:'WRONG_FILTER'})
+       const second=cmd.get('start')==='50'
+       return Response.json({result:{result:{matches:{tasks:[{
+         id:second?'891':'890',title:second?'Смета стройки':'Смета архива',status:second?2:5,changedDate:when,responsibleId:81
+       }]}},result_next:second?{}:{matches:50}}})
+     }
+     if(name==='im.v2.Chat.Message.send'){
+       const key=Array.from(form.keys()).find(k=>/^fields\[forwardIds\]\[[0-9a-f-]{36}\]$/.test(k))
+       const destination=form.get('dialogId')
+       if(!key||form.get(key)!=='345'||!['chat13','25'].includes(destination)||form.has('MESSAGE'))return Response.json({error:'WRONG_FORWARD'})
+       globalThis.forwarded.push(destination)
+       if(destination==='25'&&globalThis.forwarded.length===2)return Response.json({error:'ACCESS_DENIED'})
+       return Response.json({result:{id:null,uuidMap:{[key.split('[').at(-1).slice(0,-1)]:destination==='25'?703:702}}})
+     }
      if(name==='im.message.add') {
        globalThis.destinations.push(form.get('DIALOG_ID'))
        globalThis.sentText=form.get('MESSAGE')
      }
      const result={
        'user.current':{ID:17,NAME:'Тест'},
+       'user.search':[{ID:25,NAME:'Новый коллега'}],
        'pull.config.get':{server:{server_enabled:false}},
        'im.recent.list':{items:[{id:20,chat_id:12,title:'Коллега',counter:0,user:{id:20,name:'Коллега',status:'online',last_activity_date:'2020-01-01T10:00:00Z'},message:{id:345,author_id:17,text:'Привет!',date:when}}]},
        batch:form.has('cmd[chat_20]')?{result:{chat_20:{readed_list:[{user_id:20,message_id:345}]}}}:
@@ -93,6 +111,18 @@ try {
  await page.locator('.chat-row [aria-label^="Отправлено"]').waitFor()
  await page.locator('.bubble').last().locator('[aria-label^="Отправлено"]').waitFor()
  await page.getByRole('button',{name:'Задачи'}).click()
+ const search=page.getByPlaceholder('Поиск задач')
+ await search.fill('Смета')
+ await page.locator('.task-row').getByText('Смета архива').waitFor()
+ await page.getByRole('button',{name:'Ещё результаты'}).click()
+ await page.locator('.task-row').getByText('Смета стройки').waitFor()
+ assert.equal(await page.locator('.task-row').count(),2)
+ await page.screenshot({path:'.impeccable/review/task-remote.png'})
+ await page.getByRole('button',{name:'Доска задач'}).click()
+ assert.equal(await page.locator('.board-open').count(),2)
+ await page.getByRole('button',{name:'К списку задач'}).click()
+ await search.fill('')
+ assert.equal(await page.locator('.task-row').count(),1)
  await page.locator('.task-row').click()
  await page.getByText('Образец.pdf').click()
  const pdf=Buffer.from([37,80,68,70,0,254,255])
@@ -112,11 +142,23 @@ try {
  await page.getByText('Возобновить',{exact:true}).waitFor()
  await page.getByRole('button',{name:'Чаты',exact:true}).click()
  await page.locator('.chat-row').filter({hasText:'Коллега'}).click()
+ await page.locator('#msg-345 .bubble').click({button:'right'})
+ await page.getByRole('menuitem',{name:'Переслать'}).click()
+ await page.getByRole('checkbox',{name:/Тестовая задача/}).click()
+ await page.getByPlaceholder('Чат или коллега').fill('Новый коллега')
+ await page.getByRole('checkbox',{name:/Новый коллега/}).click()
+ await page.getByRole('button',{name:'Переслать · 2'}).click()
+ await page.locator('.forward-error').filter({hasText:'Нет доступа'}).waitFor()
+ assert.deepEqual(await app.evaluate(()=>globalThis.forwarded),['chat13','25'])
+ await page.getByRole('button',{name:'Переслать · 1'}).click()
+ await page.getByRole('dialog').waitFor({state:'detached'})
+ assert.deepEqual(await app.evaluate(()=>globalThis.forwarded),['chat13','25','25'])
  const methods=await app.evaluate(()=>globalThis.mockRequests)
  console.log('Isolated fixture requests',methods)
  assert.equal(methods.filter(m=>m==='im.dialog.messages.get').length,1)
  assert.equal(methods.filter(m=>m==='im.recent.list').length,1)
- assert.equal(methods.filter(m=>m==='batch').length,4)
+ assert.equal(methods.filter(m=>m==='batch').length,6)
+ assert.equal(methods.filter(m=>m==='im.v2.Chat.Message.send').length,3)
  assert.equal(methods.filter(m=>m==='im.dialog.get').length,1)
  assert.equal(methods.filter(m=>m==='im.message.add').length,2)
  assert.equal(methods.filter(m=>m==='im.v2.Chat.Message.list').length,2)

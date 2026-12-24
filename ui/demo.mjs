@@ -80,6 +80,13 @@ export function createDemo() {
       case 'history':return {messages:p.before?[]:history[p.id]||[],users:people,reactions:p.id==='chat20'?[{messageId:207,reactionCounters:{like:2,redHeart:1},reactionUsers:{like:[2,3],redHeart:[4]}}]:[]}
       case 'people':return people.filter(u=>u.name.toLowerCase().includes(p.query.toLowerCase()))
       case 'tasks':return {tasks}
+      case 'searchTasks':{
+        const term=p.query.trim().toLowerCase()
+        const found=tasks.filter(t=>String(t.id)===term.replace(/^[№#]\s*/,'')||
+          t.title.toLowerCase().includes(term)||(term.startsWith('#')&&t.tags?.some(tag=>tag.toLowerCase()===term.slice(1))))
+        return {tasks:found,next:null}
+      }
+      case 'forwardMessage':return {id:++serial}
       case 'taskDetails':return {task:tasks.find(t=>t.id==p.id),...(p.id==1142?{
         files:[{id:11,name:'План коллекции.pdf',size:1682034,label:'Задача'},{id:12,name:'Карточки товаров.csv',blob:sample,size:sample.size,label:'Задача'}],
         checklist:[{id:1,title:'Проверить названия товаров',done:true},{id:2,title:'Согласовать описания с Анной',done:false}]}:{})}

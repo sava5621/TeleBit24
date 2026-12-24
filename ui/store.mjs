@@ -38,6 +38,8 @@ export class Workspace {
     this.chats={}
     this.users={[this.me.id]:this.me}
     this.tasks={}
+    this.searchOnly=new Set()
+    this.taskSearch=null
     this.messages={}
     this.chatFiles={}
     this.loaded={}
@@ -64,6 +66,10 @@ export class Workspace {
   change(values={}) {
     if (this.closed) return
     Object.assign(this,values)
+    if(this.taskSearch&&(this.section!=='task'||this.query.trim()!==this.taskSearch.query)){
+      this.taskSearch=null
+      clearTimeout(this.timers.taskSearch)
+    }
     this.render()
   }
   dispose() {
@@ -141,6 +147,7 @@ export class Workspace {
       else delete c.taskId
     }
     delete this.tasks[id]
+    this.searchOnly.delete(String(id))
     delete this.details[id]
   }
   updatePresence(id,info) {
@@ -319,10 +326,10 @@ export class Workspace {
     if (!this.loaded[id]) this.history(id)
     else this.markRead()
   }
-  openTask(id) {
+  openTask(id,keepQuery=false) {
     this.board=false
     const filter=this.tasks[id] && finished(this.tasks[id])?'done':'active'
-    this.change({section:'task',taskId:String(id),form:null,query:'',filter,menu:false})
+    this.change({section:'task',taskId:String(id),form:null,query:keepQuery?this.query:'',filter:keepQuery?this.filter:filter,menu:false})
     this.loadDetails(id)
   }
   prepareDiscussion(id,t) {
@@ -366,6 +373,51 @@ export class Workspace {
       if (this.demo && !this.dialog) this.openChat('chat20')
     })
   }
+  get taskFeed(){
+    const search=this.taskSearch
+    if(search)return {...search,rows:[...search.ids].map(id=>this.tasks[id]).filter(Boolean)}
+    return {rows:Object.values(this.tasks).filter(t=>!this.searchOnly.has(t.id)),filter:this.filter,
+      loading:this.loading.tasks,error:this.errors.tasks,next:this.pages}
+  }
+  setTaskQuery(query){
+    const term=query.trim()
+    if(term===(this.taskSearch?.query||''))return this.change({query})
+    clearTimeout(this.timers.taskSearch)
+    // Keep an open result accessible, but do not add portal-wide hits to the user's task list.
+    for(const id of this.searchOnly)if(id!==this.taskId&&!this.details[id]){
+      delete this.tasks[id]
+      this.searchOnly.delete(id)
+    }
+    this.taskSearch=term?{query:term,ids:new Set(),filter:'all',waiting:true}:null
+    this.change({query})
+    if(term)this.later('taskSearch',()=>this.searchTasks(),this.demo?0:350)
+  }
+  async searchTasks(){
+    const search=this.taskSearch
+    if(!search||search.loading||this.closed)return
+    clearTimeout(this.timers.taskSearch)
+    const start=search.next||0
+    Object.assign(search,{loading:true,waiting:false,error:''})
+    this.change()
+    try{
+      const result=await this.call('searchTasks',{query:search.query,start})
+      if(this.closed||this.taskSearch!==search)return
+      if(!Array.isArray(result?.tasks))throw Error('Битрикс24 не вернул результаты поиска')
+      if(!start)search.ids.clear()
+      for(const row of result.tasks){
+        const t=task(row)
+        if(!/^[1-9]\d*$/.test(t.id))continue
+        if(!this.tasks[t.id])this.searchOnly.add(t.id)
+        if(!this.tasks[t.id]||this.tasks[t.id].changed<t.changed)this.tasks[t.id]=t
+        search.ids.add(t.id)
+      }
+      search.next=result.next
+    }catch(e){search.error=e.message}
+    finally{
+      search.loading=false
+      if(this.taskSearch===search)this.change()
+    }
+  }
   async taskList(more=false) {
     await this.load('tasks',async()=>{
       const result=await this.call('tasks',{pages:more?this.pages:undefined})
@@ -373,6 +425,7 @@ export class Workspace {
       this.pages=result.pages
       for (const raw of result.tasks) {
         const t=task(raw)
+        this.searchOnly.delete(t.id)
         if (!this.tasks[t.id] || this.tasks[t.id].changed<=t.changed) this.tasks[t.id]=t
         this.linkDiscussion(this.tasks[t.id])
       }
@@ -454,6 +507,28 @@ export class Workspace {
     this.patchMessage(id,m.id,remove?removedMessage():{...messageContent(text),edited:true,link:undefined},m)
     this.change()
   }
+  async forwardMessage(source,m,target){
+    const id=String(target.id)
+    const current=this.messages[source]?.find(row=>row.id===m.id)||m
+    if(current.deleted||current.system||!current.author||!current.id||String(source)===id)
+      throw Error('Это сообщение нельзя переслать')
+    const result=await this.call('forwardMessage',{id,messageId:current.id})
+    if(!(result?.id>0))throw Error('Нет подтверждения пересылки. Проверьте чат перед повтором.')
+    if(this.closed)return
+    const c=this.chats[id]??={...target,id,title:target.title||target.name,counter:0}
+    delete c.taskOnly
+    if(!c.group&&!this.users[id]&&target.name)this.users[id]=target
+    // A socket event may have arrived before the server acknowledged the forward.
+    const sent=this.messages[id]?.find(item=>item.id===result.id)
+    if(sent){
+      if(!sent.deleted&&!sent.forwardedBy)sent.forwardedBy=current.forwardedBy||String(current.author)
+      this.change()
+      return
+    }
+    this.append(id,{id:result.id,author:Number(this.me.id),date:Date.now(),text:current.text,raw:current.raw,
+      formatted:current.formatted,forwardedBy:current.forwardedBy||String(current.author),link:current.link,
+      attachments:current.attachments.map(f=>({...f,messageId:result.id,chatId:c.chatId}))},false)
+  }
   async send(id,text,file,reply) {
     const result=await this.call('send',{id,text,file,reply:reply?.id})
     const m=message({id:result.id,text,author_id:this.me.id,date:Date.now(),file:result.file,replyId:reply?.id})
@@ -501,7 +576,11 @@ export class Workspace {
       const raw=detailed?result.task:result
       const t=task(raw)
       delete this.details[id]
-      if (!participating(t,this.me.id)) {this.removeTask(id);return}
+      if (!participating(t,this.me.id)) {
+        if(this.searchOnly.has(t.id)){this.tasks[t.id]=t;return}
+        this.removeTask(id);return
+      }
+      this.searchOnly.delete(t.id)
       const prev=this.tasks[id]
       if(raw.chatId==null && raw.CHAT_ID==null && prev?.chatId)t.chatId=prev.chatId
       this.tasks[id]=t
@@ -537,6 +616,7 @@ export class Workspace {
     const raw=await this.call('saveTask',data)
     const t=task(raw)
     if (!raw?.id) throw Error('Портал не вернул номер задачи')
+    if(participating(t,this.me.id))this.searchOnly.delete(t.id)
     this.tasks[t.id]=t
     this.linkDiscussion(t)
     delete this.details[t.id]

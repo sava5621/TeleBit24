@@ -9,6 +9,7 @@ import {Spreadsheet} from './sheet'
 import {CopyPhotoButton,PhotoViewport} from './photo'
 import {saveFile} from './downloads'
 import {VideoPlayer,VideoTile} from './video'
+import {VoiceVolume} from './volume'
 
 const mime={jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',png:'image/png',gif:'image/gif',avif:'image/avif',bmp:'image/bmp',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',opus:'audio/ogg',webm:'audio/webm',flac:'audio/flac'}
 const time=n=>Number.isFinite(n)?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'0:00'
@@ -125,6 +126,7 @@ function Player({url,source,auto=false,stopOnError}) {
           onChange={e=>{audio.current.currentTime=+e.target.value;seek(+e.target.value)}}/>
       </div>
       <small>{time(at)} {length>0?' / '+time(length):''}</small></div>
+    <VoiceVolume audio={audio}/>
     <button className="rate" title="Скорость воспроизведения" aria-label={'Скорость воспроизведения '+rate+'×'}
       onClick={()=>{const n=rate>=2?1:rate+.5;speed(n);audio.current.playbackRate=n}}>{rate}×</button>
   </div>
@@ -297,7 +299,7 @@ export function VoiceRecorder({s,id,close,toEnd}) {
     const stop=()=>{if(recording.current?.state==='recording')recording.current.stop();release()}
     const visibility=()=>{if(document.hidden)stop()}
     const key=e=>{
-      if(e.key==='Escape'&&!sending.current&&next.current!=='send'&&!document.querySelector('dialog[open]'))close()
+      if(e.key==='Escape'&&!sending.current&&next.current!=='send'&&!document.querySelector('dialog[open],:popover-open'))close()
     }
     async function begin(){
       try{

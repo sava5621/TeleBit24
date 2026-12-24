@@ -4,7 +4,7 @@ import {PickPeople} from './people'
 import {Columns3,ArrowLeft,Film} from 'lucide-react'
 import './task-layout.css'
 import {Check,Circle,CircleCheckBig,CircleUserRound,CalendarDays,Flag,Plus,Pencil,RotateCcw,UserRound,X,FolderClosed,Users,Eye,Clock3,History,Paperclip,Download,FileText,FileSpreadsheet,FileImage,FileArchive,File,LoaderCircle,ListChecks,Tag,AudioLines} from 'lucide-react'
-import {Avatar,Busy,ErrorLine,IconButton,SearchBox,PersonRow,Linked,clock,shortDate,day,dateTitle,usePeople} from './common'
+import {TaskSearchBox,TaskSearchStatus,TaskMore,Avatar,Busy,ErrorLine,IconButton,SearchBox,PersonRow,Linked,clock,shortDate,day,dateTitle,usePeople} from './common'
 import {finished,plain} from './model.mjs'
 import {FileViewer} from './media'
 import {saveFile} from './downloads'
@@ -17,29 +17,28 @@ const owner=(s,t)=>personName(s,t.owner,t.ownerName)
 const group=[['active','Активные'],['all','Все'],['late','Просрочены'],['done','Готово']]
 const status=['','Новая','Ждёт выполнения','В работе','На проверке','Завершена','Отложена','Отклонена']
 export function Tasks({s}) {
-  const q=s.query.trim().toLowerCase()
-  const all=Object.values(s.tasks).filter(t=>!q||[t.title,t.description,t.id,owner(s,t),t.project].join(' ').toLowerCase().includes(q))
+  const feed=s.taskFeed,all=feed.rows
   const lists={all,active:all.filter(t=>!finished(t)),late:all.filter(late),done:all.filter(finished)}
-  const items=lists[s.filter].sort((a,b)=>Number(finished(a))-Number(finished(b))||b.changed-a.changed)
+  const items=lists[feed.filter].sort((a,b)=>Number(finished(a))-Number(finished(b))||b.changed-a.changed)
   return <aside className="task-list">
-    <div className="list-head"><SearchBox placeholder="Поиск задач" value={s.query} onChange={query=>s.change({query})}/>
+    <div className="list-head"><TaskSearchBox s={s}/>
       <IconButton icon={Columns3} size={20} label="Доска задач" onClick={()=>s.change({board:true,boardBack:null,form:null})}/>
       <IconButton icon={Plus} size={24} className="blue" label="Создать задачу" onClick={()=>s.change({form:{}})}/></div>
-    {s.boardBack&&<button className="return-board" onClick={()=>s.change({board:true,query:s.boardBack.query,boardBack:null,form:null})}><ArrowLeft size={17}/>К доске</button>}
-    <div className="filters task-filters">{group.map(([id,text])=><button key={id} className={s.filter===id?'chosen':''}
-      title={text+' · '+lists[id].length+(s.pages?' среди загруженных задач':'')}
-      aria-pressed={s.filter===id} onClick={()=>s.change({filter:id})}>
+    {s.boardBack&&<button className="return-board" onClick={()=>s.change({board:true,boardBack:null,form:null})}><ArrowLeft size={17}/>К доске</button>}
+    <div className="filters task-filters">{group.map(([id,text])=><button key={id} className={feed.filter===id?'chosen':''}
+      title={text+' · '+lists[id].length+(feed.next?' среди загруженных задач':'')}
+      aria-pressed={feed.filter===id} onClick={()=>{if(s.taskSearch){s.taskSearch.filter=id;s.change()}else s.change({filter:id})}}>
       <span className="filter-count">{lists[id].length}</span>{text}</button>)}</div>
-    <div className="scroller" key={s.filter}>
-      {s.errors.tasks&&<ErrorLine error={s.errors.tasks} retry={()=>s.taskList()}/>}
+    <TaskSearchStatus {...{s,feed}}/>
+    <div className="scroller" key={feed.filter+':'+(feed.query||'')}>
       {items.map(t=><button className={'task-row '+(t.id===s.taskId&&!s.form?'active':'')} key={t.id} onClick={()=>s.change({taskId:t.id,form:null})}>
         <Avatar item={{...t,isTask:true}} size={35}/>
         <span className="row-body">
           <span className="row-line"><strong className={'ellipsis '+(finished(t)?'done':'')}>{t.title}</strong>{t.attached>0&&<Paperclip size={14}/>}{t.important&&<Flag size={14} className="red" fill="currentColor"/>}</span>
-          <span className="row-line secondary"><span className="ellipsis">{owner(s,t)}</span><time className={late(t)?'red':''}>{t.deadline?day(t.deadline)===day(Date.now())?'До '+clock(t.deadline):shortDate(t.deadline):'Без срока'}</time></span>
+          <span className="row-line secondary"><span className="ellipsis">{feed.query&&'№'+t.id+' · '}{owner(s,t)}</span><time className={late(t)?'red':''}>{t.deadline?day(t.deadline)===day(Date.now())?'До '+clock(t.deadline):shortDate(t.deadline):'Без срока'}</time></span>
         </span></button>)}
-      {!items.length&&!s.errors.tasks&&!s.loading.tasks&&<p className="empty">{q?'Задач не найдено':'Здесь пока нет задач'}</p>}
-      {s.loading.tasks?<Busy/>:s.pages&&<button className="more" onClick={()=>s.taskList(true)}>Ещё задачи</button>}
+      {!items.length&&!feed.error&&!feed.loading&&!feed.waiting&&<p className="empty">{feed.query?'Задач не найдено':'Здесь пока нет задач'}</p>}
+      <TaskMore {...{s,feed}}/>
     </div>
   </aside>
 }

@@ -42,14 +42,32 @@ export function IconButton({icon:Icon,label,size=22,className='',...rest}) {
 }
 export const Busy=()=> <div className="busy" role="status" aria-label="Загрузка"><LoaderCircle className="spin" size={26}/></div>
 export const ErrorLine=({error,retry})=><div role="alert" className="error"><CircleAlert size={18}/><span>{error}</span>{retry && <button onClick={retry}>Повторить</button>}</div>
-export function SearchBox({value,onChange,onSearch,placeholder='Поиск',focus=false,reference}) {
+export function SearchBox({value,onChange,onSearch,placeholder='Поиск',focus=false,reference,maxLength,title}) {
   return <div className="searchbox">
     <Search size={18}/>
-    <input aria-label={placeholder} autoFocus={focus} value={value} onChange={e=>onChange(e.target.value)}
+    <input aria-label={placeholder} autoFocus={focus} value={value} maxLength={maxLength} title={title} onChange={e=>onChange(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape') onChange('');if(e.key==='Enter') onSearch?.()}}
       placeholder={placeholder} ref={reference}/>
     {value && <IconButton label="Очистить" icon={X} size={16} onClick={()=>onChange('')}/>}
   </div>
+}
+export function TaskSearchBox({s}){
+  return <SearchBox placeholder="Поиск задач" title="Поиск в Битрикс24 по названию, номеру или #тегу" maxLength={160}
+    value={s.query} onChange={query=>s.setTaskQuery(query)}
+    onSearch={()=>{if(s.taskSearch?.waiting||s.taskSearch?.error)s.searchTasks()}}/>
+}
+export function TaskSearchStatus({s,feed}){
+  if(feed.error)return <ErrorLine error={feed.error} retry={()=>feed.query?s.searchTasks():s.taskList()}/>
+  if(!feed.query)return null
+  const pending=feed.waiting||feed.loading
+  return <div className="task-search-status" role="status">{pending&&<LoaderCircle className="spin" size={14}/>}
+    {pending?'Ищу в Битрикс24…':'Битрикс24 · Найдено '+feed.rows.length+(feed.next?'+':'')}</div>
+}
+export function TaskMore({s,feed}){
+  if(feed.waiting||feed.error)return null
+  if(feed.loading)return feed.query?null:<Busy/>
+  return feed.next?<button className="more" onClick={()=>feed.query?s.searchTasks():s.taskList(true)}>
+    {feed.query?'Ещё результаты':'Ещё задачи'}</button>:null
 }
 export function usePeople(s,query) {
   const [list,set]=useState([])

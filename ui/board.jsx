@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {List,Plus,Clock3,Flag,MoreHorizontal,Paperclip} from 'lucide-react'
-import {Avatar,IconButton,SearchBox,Modal,ErrorLine,Busy,dateTitle,clock} from './common'
+import {Avatar,IconButton,TaskSearchBox,TaskSearchStatus,TaskMore,Modal,dateTitle,clock} from './common'
 import {lanes,lane,transitions,actionNames,needsReview} from './board.mjs'
 const labels=['','Новая','Ждёт выполнения','В работе','На проверке','Завершена','Отложена','Отклонена']
 export function TaskBoard({s}){
@@ -10,9 +10,8 @@ export function TaskBoard({s}){
     const timer=setInterval(()=>tick(Date.now()),30000)
     return ()=>clearInterval(timer)
   },[])
-  const query=s.query.trim().toLowerCase()
-  const items=Object.values(s.tasks).filter(t=>[t.title,t.id,t.project,t.ownerName,s.users[t.owner]?.name,...t.tags].join(' ').toLowerCase().includes(query))
-    .sort((a,b)=>b.changed-a.changed)
+  const feed=s.taskFeed
+  const items=feed.rows.sort((a,b)=>b.changed-a.changed)
   const task=s.tasks[picked?.id],active=s.tasks[drag]
   const options=task?Object.values(transitions(task,s.me.id)):[]
   function move(t,id){
@@ -25,17 +24,17 @@ export function TaskBoard({s}){
   }
   function inspect(t){
     s.boardBack={query:s.query}
-    s.openTask(t.id)
+    s.openTask(t.id,true)
   }
   const visible=lanes.filter(([key])=>!['review','later'].includes(key)||items.some(t=>lane(t,now)===key))
   return <main className="board">
     <header>
       <IconButton icon={List} label="К списку задач" onClick={()=>s.change({board:false,boardBack:null})}/>
       <h1>Доска задач</h1>
-      <SearchBox placeholder="Поиск задач" value={s.query} onChange={query=>s.change({query})}/>
+      <TaskSearchBox s={s}/>
       <IconButton icon={Plus} label="Создать задачу" className="blue" onClick={()=>s.change({form:{},board:false,boardBack:{query:s.query}})}/>
     </header>
-    {s.errors.tasks&&<ErrorLine error={s.errors.tasks} retry={()=>s.taskList()}/>}
+    <TaskSearchStatus {...{s,feed}}/>
     <div className="lanes">
     {visible.map(([id,name,tone])=>{
       const list=items.filter(t=>lane(t,now)===id)
@@ -58,11 +57,11 @@ export function TaskBoard({s}){
             {!!t.deadline&&<small className={id==='late'?'red':''}><Clock3 size={13}/>{dateTitle(t.deadline)}, {clock(t.deadline)}</small>}
           </button>
         </article>)}
-        {!list.length&&<p className="empty">{query?'Нет совпадений':'Нет задач'}</p>}</div>
+        {!list.length&&!feed.loading&&!feed.waiting&&!feed.error&&<p className="empty">{feed.query?'Нет совпадений':'Нет задач'}</p>}</div>
       </section>
     })}
     </div>
-    {s.loading.tasks?<Busy/>:s.pages&&<button className="more" onClick={()=>s.taskList(true)}>Ещё задачи</button>}
+    <TaskMore {...{s,feed}}/>
     {task&&<Modal title={'Задача №'+task.id} close={()=>select(null)} className="board-modal">
       <div className="board-choices"><strong>{task.title}</strong>
         <small>{labels[task.status]}{lane(task,now)==='late'?' · Просрочена':''}</small>

@@ -1,4 +1,5 @@
 const {Pull} = require('./transport.cjs')
+const {randomUUID}=require('node:crypto')
 const reactions = require('./reactions.json')
 
 function encode(obj, form = new URLSearchParams(), path = '') {
@@ -178,10 +179,9 @@ class Portal {
       const failures=Object.values(payload.result?.result_error||{})
       if(failures.length&&failures.every(row=>needsLogin(row?.error)))throw failure('Требуется проверка входа','REAUTH')
     }
-    // Some portals expose IM controllers only as the web client's named actions.
-    // Fall back only if the server explicitly reports an unknown read method.
+    // A missing method cannot have executed. Never repeat a write on a transport or permission failure.
     if(!web && /^(ERROR_)?(METHOD_NOT_FOUND|UNKNOWN_METHOD)$/i.test(String(payload.error)) &&
-       ['im.v2.Chat.Message.list','im.v2.Chat.Message.tail','im.v2.Chat.Pin.tail'].includes(method)) {
+       ['im.v2.Chat.Message.list','im.v2.Chat.Message.tail','im.v2.Chat.Pin.tail','im.v2.Chat.Message.send'].includes(method)) {
       this.webMethods.add(method)
       return this.request(method,data,true)
     }
@@ -210,6 +210,26 @@ class Portal {
       this.lastAccess=Date.now()
     }
     return value
+  }
+  async searchTasks(query,start=0) {
+    if(!query||!Number.isSafeInteger(start)||start<0)throw Error('Проверьте параметры поиска')
+    const number=query.match(/^(?:№|#)?\s*([1-9]\d{0,14})$/)
+    const tag=!number&&query.match(/^#\s*(.+)$/)
+    const command=filter=>'tasks.task.list?'+encode({order:{CHANGED_DATE:'desc',ID:'desc'},filter,select,start})
+    // Deliberately omit the four role filters. Portal permissions delimit search results.
+    const cmd={}
+    if(number&&!start)cmd.number=command({ID:num(number[1])})
+    if(!number||/^\d/.test(query))cmd.matches=command(tag?{TAG:tag[1]}:{TITLE:query})
+    if(!Object.keys(cmd).length)throw Error('Неверная страница поиска')
+    const response=await this.request('batch',{halt:0,cmd})
+    const rows=new Map()
+    for(const key of Object.keys(cmd)){
+      const tasks=response?.result?.[key]?.tasks
+      if(!Array.isArray(tasks))throw Error('Не удалось выполнить поиск задач в Битрикс24')
+      for(const row of tasks)rows.set(String(row.id??row.ID),row)
+    }
+    const next=Number(response.result_next?.matches)
+    return {tasks:[...rows.values()],next:Number.isSafeInteger(next)&&next>start?next:null}
   }
   async taskList(pages) {
     const cmd = {}
@@ -274,7 +294,7 @@ class Portal {
   }
   async run(action,p={}) {
     // Limit IPC to the actions the two screens support. Never retry a write.
-    if (!['recent','history','tasks','getTask','taskDetails','people','find','dialog','pins','members','notices'].includes(action)) return this.command(action,p)
+    if (!['recent','history','tasks','searchTasks','getTask','taskDetails','people','find','dialog','pins','members','notices'].includes(action)) return this.command(action,p)
     const key = JSON.stringify([action,p])
     if (!this.pending.has(key)) this.pending.set(key,this.command(action,p).finally(()=>this.pending.delete(key)))
     return this.pending.get(key)
@@ -348,6 +368,15 @@ class Portal {
         return call('im.message.update',{MESSAGE_ID:num(p.messageId),MESSAGE:p.text})
       }
       case 'deleteMessage': return call('im.message.delete',{MESSAGE_ID:num(p.messageId)})
+      case 'forwardMessage': {
+        const uuid=randomUUID()
+        const result=await call('im.v2.Chat.Message.send',{
+          dialogId:dialog(p.id),fields:{forwardIds:{[uuid]:num(p.messageId)}}
+        })
+        const id=result?.uuidMap?.[uuid]
+        if(!id)throw Error('Нет подтверждения пересылки. Проверьте чат перед повтором.')
+        return {id:num(id)}
+      }
       case 'send': {
         const message = String(p.text||'')
         if (message.length>20000) throw Error('Сократите сообщение до 20 000 символов')
@@ -362,6 +391,7 @@ class Portal {
         return {id:num(id)}
       }
       case 'tasks': return this.taskList(p.pages)
+      case 'searchTasks': return this.searchTasks(search(),p.start)
       case 'taskDetails': return this.taskDetails(p.id)
       case 'getTask': return (await call('tasks.task.get',{taskId:num(p.id),select})).task
       case 'complete':

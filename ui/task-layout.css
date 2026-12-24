@@ -1,3 +1,4 @@
+.task-search-status{flex:none;display:flex;align-items:center;gap:7px;min-height:32px;padding:5px 16px;background:var(--hover);color:var(--muted);font-size:13px;font-weight:600}
 /* Keep the same discussion and composer mounted in both arrangements. */
 @media(min-width:1000px){
   aside.task-list{flex-basis:clamp(280px,26vw,368px)}

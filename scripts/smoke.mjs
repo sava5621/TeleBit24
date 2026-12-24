@@ -91,6 +91,7 @@ try {
  assert.equal(await page.locator('.task-filters button').first().getAttribute('aria-pressed'),'true')
  assert.equal(await page.locator('.task-row').count(),6)
  await page.getByPlaceholder('Поиск задач').fill('визиток')
+ await page.locator('.task-search-status').filter({hasText:/Найдено 1/}).waitFor()
  assert.deepEqual(await counts(),['1','1','0','0'])
  await page.getByPlaceholder('Поиск задач').fill('')
  await discussion.getByText('Отлично, до встречи!').waitFor()

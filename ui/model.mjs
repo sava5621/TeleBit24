@@ -76,13 +76,14 @@ export function message(m,files={},urls={}) {
   const transcript=m.params?.TRANSCRIPT_TEXT||m.params?.TRANSCRIPTION||m.params?.transcription||m.params?.transcriptText
   if (transcript && attachments.length===1) attachments[0]={...attachments[0],transcription:transcript}
   const row={id:Number(m.id),author:Number(m.author_id??m.senderId??m.authorId??m.sender_id??m.fromUserId??0),
+    forwardedBy:String(m.params?.FORWARD_USER_ID||m.params?.forwardUserId||m.params?.forward_user_id||m.forward?.userId||''),
     date:moment(m.date || m.dateCreate) || Date.now(), ...messageContent(m.text??m.message??m.messageText),system:!!m.isSystem,
     read:positive(m.viewedByOthers??m.viewed_by_others)||/^(read|readed|viewed)$/i.test(m.status||''),
     attachments:attachments.map(file=>({...file,messageId:Number(m.id)||file.messageId||file.message_id,chatId:file.chatId||file.chat_id||m.chatId||m.chat_id})),
     link:portalLink(m,urls),reply:Number(m.params?.REPLY_ID || m.replyId || 0),edited:!!(m.params?.IS_EDITED==='Y'||m.edited)}
   return deleted?{...row,...removedMessage()}:row
 }
-export const removedMessage=()=>({text:'Сообщение удалено',raw:undefined,formatted:undefined,link:undefined,attachments:[],deleted:true,reply:0,edited:false})
+export const removedMessage=()=>({text:'Сообщение удалено',raw:undefined,formatted:undefined,forwardedBy:'',link:undefined,attachments:[],deleted:true,reply:0,edited:false})
 export function chat(row,me) {
   const id = String(row.id), u = row.user && person(row.user)
   return {id,...taskReference(row),group:id.startsWith('chat'),chatId:Number(row.chat_id||row.chatId||row.chat?.id||id.match(/^chat(\d+)$/)?.[1]),
